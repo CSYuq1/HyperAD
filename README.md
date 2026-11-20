@@ -35,24 +35,72 @@ hyperspectral images with high spectral and spatial resolutions.
 
 ## Quickstart <a name="quickstart"></a>
 
-1. Install python (this project was built on Python 3.9) and clone this repository.
+The original project used Python 3.9. This checkout is configured for **Python 3.15**
+and modern NumPy 2.5 / SciPy / scikit-learn, including Numba 0.68.1 or newer in the
+0.68 series. It runs on the CPU; CUDA and a discrete GPU are not required.
 
-2. Install requirements (ideally in a virtual environment):
+1. From the repository root, synchronize the project environment with
+[uv](https://docs.astral.sh/uv/):
+
+```bash
+uv sync --locked --python 3.15
 ```
-pip install -r requirements.txt
+
+Dependencies are declared in `pyproject.toml` and their exact versions are recorded
+in `uv.lock`. The project is installed in editable mode, so experiment scripts can
+import `detectors` and `utils` without setting `PYTHONPATH`.
+
+Alternatively, use pip in a Python 3.15 virtual environment:
+
+```bash
+python3.15 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
 ```
-3. The quickstart example script contains a simple implementation of ERX
-with a for loop. To run this script use:
+
+`requirements.txt` installs this same project and its declared dependencies; it no
+longer pins the original Python 3.9-era packages. The exact lock applies to the uv
+workflow. In an IDE, select `.venv/bin/python` as the project interpreter.
+
+2. Run the quickstart example, which uses generated data:
+
+```bash
+uv run --locked python 0_quickstart_example.py
 ```
-python3 0_quickstart_example.py
-```
-4. A real-time example script is also available to visualise how ERX could run in practice. 
+
+3. A real-time example script is also available to visualise how ERX could run in practice.
 To run this script use the code below. Note that by default a generated dataset is used, but a filepath
 to one of the other datasets can also be used (or a custom np.array dataset with shape n_pixels, n_lines, 
 n_bands):
+```bash
+uv run --locked python 1_real_time_example.py
 ```
-python3 1_real_time_example.py
+
+The visual examples require an interactive Matplotlib backend (for example Tk on
+the desktop). For a headless environment, run the synthetic compatibility checks:
+
+```bash
+uv run --locked python -m unittest discover -s tests -v
 ```
+
+These checks cover all detector classes, Numba compilation, numerical agreement of
+the ERX distance calculation, current ROC thresholds, and the real-time plotting
+loop, plus threshold-search aggregation and the no-projection speed plot. They do
+not download datasets or reproduce the paper's accuracy/speed results.
+
+Detector smoke checks use synthetic values in the original speed test's
+0--10,000 range. The unchanged LBL-AD implementation can produce non-finite scores
+on small, zero-centered, unit-scale inputs; passing these checks does not establish
+numerical robustness across input normalizations.
+
+Modern-library adjustments: threshold-integral metrics use `np.trapezoid` and omit
+scikit-learn's infinite ROC sentinel before normalizing thresholds, preserving the
+original integration order for finite inputs. A constant threshold range returns
+zero. The plotting example keeps finite color limits during initialization and
+draws the final partial group of lines.
+
+The threshold-search runner uses ERX's current score-only interface; candidate
+thresholds are applied during aggregation. The projection speed plot maps a null
+projection dimension (no SRP) to the input band count.
 
 
 ## Datasets <a name="datasets"></a>
@@ -76,7 +124,7 @@ to each detection algorithm. The simulation consists of two objects:
 The simulator and it's classes are contained in /utils/simulation_core.py, 
 and the detection algorithms are in /detectors.
 
-Four experiments are contained in their own folders:
+Five experiments are contained in their own folders:
  1) test_speed - Tests the speed of the algorithms over increasing band/channel numbers.
  2) test_detection - Gets AUC of the algorithms for a given dataset.
  3) test_projection - An ablation study of sparse random projection.
@@ -90,16 +138,25 @@ directory:
 cd test_speed
 ```
 Then run the test and visualise the results:
+```bash
+uv run --project .. --locked python run_speed_test.py
+uv run --project .. --locked python show_speed_results.py
 ```
-python3 run_speed_test.py
-python3 show_speed_results.py
+
+Run each experiment **from its own directory**: configuration and `results/` paths
+are relative to the working directory. With an activated pip environment, replace
+`uv run --project .. --locked python` with `python`. The default speed experiment
+is a full comparison and may take substantial time and memory.
+
+For the other experiments download the datasets from [here](https://zenodo.org/doi/10.5281/zenodo.13370799)
+and put them in the repository's `data/` folder. Update the experiment YAML file's
+`HSI_DIR` and `MASK_DIR` relative to the repository root. For example:
+
+```bash
+cd test_detection
+uv run --project .. --locked python run_detection_test.py
+uv run --project .. --locked python show_detection_results.py
 ```
-If you run into problems in the experiments with the detectors, try this before rerunning the previous 
-step again:
-```
-export PYTHONPATH=..
-```
-For the other experiments download the datasets from [here](https://zenodo.org/doi/10.5281/zenodo.13370799) and put them in a \data folder. Repeat step three for the other experimental directories, and make sure you update and check the configuration file for each experiment for where the data is stored.
 
 Please feel free to raise any issues with this guide or the code in general.
 

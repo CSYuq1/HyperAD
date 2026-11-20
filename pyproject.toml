@@ -1,0 +1,25 @@
+[project]
+name = "hyperad"
+version = "0.1.0"
+description = "Real-time anomaly detection for hyperspectral line-scan data"
+readme = "README.md"
+requires-python = ">=3.15,<3.16"
+dependencies = [
+    "matplotlib>=3.11.2,<4",
+    "numpy>=2.5.4,<2.6",
+    "numba>=0.68.1,<0.69",
+    "pandas>=3.1.1,<4",
+    "PyYAML>=6.0.3,<7",
+    "scikit-learn>=1.9.1,<2",
+    "scipy>=1.18.1,<2",
+    "seaborn>=0.13.2,<0.14",
+    "threadpoolctl>=3.7.0,<4",
+    "tqdm>=4.70.1,<5",
+]
+
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["detectors*", "utils*"]

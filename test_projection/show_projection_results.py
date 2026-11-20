@@ -14,17 +14,17 @@ from sklearn.metrics import accuracy_score, recall_score, precision_score, \
 def visualise_detection_results(config: dict):
     """
     """
-    # Load anomaly ground truth
+    # 加载异常标注
     mask_dir = config["MASK_DIR"]
 
-    # Load mask (check if reversed or not)
+    # 根据配置加载标注掩膜，必要时沿扫描方向翻转
     if config["REVERSE"] is False:
         hsi_mask = np.load(f"../{mask_dir}")
     else:
         hsi_mask = np.flip(np.load(f"../{mask_dir}"), axis=1)
     y_true = hsi_mask.flatten()
 
-    # Loop through all model result files
+    # 遍历各算法的结果文件
     roc_dict = {}
     metrics_dict = {}
     metrics_df = None
@@ -33,7 +33,7 @@ def visualise_detection_results(config: dict):
         with open(filename, 'rb') as f:
             results_dict = pickle.load(f)
 
-        # Extract model name from results filename
+        # 从结果文件名提取算法名称
         n_projdims = results_dict["n_projdims"]
         if n_projdims is not None:
             n_projdims = int(n_projdims)
@@ -42,14 +42,14 @@ def visualise_detection_results(config: dict):
             n_projdims = 999
             model_name = "No SRP"
 
-        # Convert time to lines per second
+        # 将每行处理耗时换算为每秒处理行数
         metrics_dict["avg_lps"] = np.mean(1 / np.array(results_dict["times"]))
         metrics_dict["std_lps"] = np.std(1 / np.array(results_dict["times"]))
 
-        # Get detection results array/mask
+        # 获取检测结果图或掩膜
         detection_results = np.nan_to_num(np.array(results_dict["md_maps"])).mean(axis=0)
 
-        # Save prediction map mask
+        # 保存预测掩膜
         plt.imsave(f"results/detection_map_{model_name}.png",
                    np.where(detection_results > threshold, 1, 0),
                    format="png",
@@ -60,11 +60,11 @@ def visualise_detection_results(config: dict):
                    format="png",
                    cmap="turbo")
 
-        # Skip the following metrics calculations if specified (useful for only generating heatmaps)
+        # 按配置跳过后续指标计算，比如只需要生成热力图时
         if config["SKIP_METRICS"]:
             continue
 
-        # Loop through all detection maps and calculate metrics
+        # 遍历异常分数图并计算评价指标
         tpr_list, fpr_list, auc_list = [], [], []
         auc_dt_list, auc_ft_list, auc_TD_list, auc_BS_list = [], [], [], []
         f1_list, precision_list, recall_list = [], [], []
@@ -73,12 +73,12 @@ def visualise_detection_results(config: dict):
         for md_map in results_dict["md_maps"]:
             md = np.nan_to_num(md_map).flatten()
 
-            # Compute ROC curve
+            # 计算 ROC 曲线
             fpr, tpr, thresholds = roc_curve(y_true, md)
             fpr_list.append(fpr)
             tpr_list.append(tpr)
 
-            # Compute Area under the ROC Curve
+            # 计算 ROC 曲线下面积（AUC）
             auc = roc_auc_score(y_true, md)
             auc_list.append(auc)
 
@@ -94,7 +94,7 @@ def visualise_detection_results(config: dict):
             auc_BS = auc - auc_ft
             auc_BS_list.append(auc_BS)
 
-            # Get binary predictions and compute classification metrics
+            # 根据阈值生成二值预测并计算分类指标
             y_pred = np.where(md > threshold, 1, 0)
             f1_list.append(f1_score(y_true, y_pred))
             precision_list.append(precision_score(y_true, y_pred))
@@ -107,23 +107,23 @@ def visualise_detection_results(config: dict):
             fn_list.append(int(fn))
             tp_list.append(int(tp))
 
-        # Common FPR points for interpolation (e.g., 100 evenly spaced points)
+        # 选取公共的假正率（FPR）采样点用于插值，例如 100 个等距点
         fpr_mean = np.linspace(0, 1, 1000)
 
-        # Interpolate TPR values for each iteration at common FPR points
+        # 将各次实验的真正率（TPR）插值到同一组 FPR 采样点
         tprs_interpolated = []
         for fpr, tpr in zip(fpr_list, tpr_list):
             tpr_interpolated = np.interp(fpr_mean, fpr, tpr)
             tprs_interpolated.append(tpr_interpolated)
 
-        # Convert list to array for easier computation
+        # 将列表转成数组以便计算
         tprs_interpolated = np.array(tprs_interpolated)
 
-        # Calculate the mean and standard deviation of TPR across iterations
+        # 计算多次实验的 TPR 均值和标准差
         tpr_mean = np.mean(tprs_interpolated, axis=0)
         tpr_std = np.std(tprs_interpolated, axis=0)
 
-        # Get aggregate roc results
+        # 汇总 ROC 结果
         metrics_dict["mean_auc"] = np.mean(auc_list)
         metrics_dict["std_auc"] = np.std(auc_list)
         roc_dict[n_projdims] = {"fpr": fpr_mean,
@@ -132,7 +132,7 @@ def visualise_detection_results(config: dict):
                                 "auc": np.mean(auc_list),
                                 "auc_std": np.std(auc_list)}
 
-        # Additional AUC metrics
+        # 其他 AUC 指标
         metrics_dict["mean_auc_dt"] = np.mean(auc_dt_list)
         metrics_dict["std_auc_dt"] = np.std(auc_dt_list)
         metrics_dict["mean_auc_ft"] = np.mean(auc_ft_list)
@@ -142,7 +142,7 @@ def visualise_detection_results(config: dict):
         metrics_dict["mean_auc_bs"] = np.mean(auc_BS_list)
         metrics_dict["std_auc_bs"] = np.std(auc_BS_list)
 
-        # Get binary predictions and compute classification metrics
+        # 根据阈值生成二值预测并计算分类指标
         metrics_dict["f1_score"] = np.mean(f1_list)
         metrics_dict["recall"] = np.mean(recall_list)
         metrics_dict["precision"] = np.mean(precision_list)
@@ -153,43 +153,43 @@ def visualise_detection_results(config: dict):
         metrics_dict["false_negative"] = int(np.mean(fn_list))
         metrics_dict["true_positive"] = int(np.mean(tp_list))
 
-        # Create dataframe for first results dictionary loaded
+        # 用第一组结果初始化 DataFrame
         if metrics_df is None:
             metrics_df = pd.DataFrame.from_dict(metrics_dict,
                                                 orient="index",
                                                 columns=[n_projdims])
-        # Add new column for each result dictionary after the first
+        # 从第二组结果开始，每组添加一列
         else:
             metrics_df[n_projdims] = metrics_dict
 
-    # Transpose dataframe so that models are now rows
+    # 转置 DataFrame，使每行对应一个算法
     metrics_df = metrics_df.T
     metrics_df.index.name = "n_projdims"
 
-    # Write compiled tabulated results to csv
+    # 将汇总表写入 CSV 文件
     metrics_df.round(3).to_csv("results/formatted_results.csv")
 
     # ------------------------------------------------------------------------------------------------------------------
-    # Plot ROC Curve
+    # 绘制 ROC 曲线
     sns.set_theme(style="whitegrid")
     plt.figure(figsize=(10, 10))
 
-    # Plotting ROC curves with downsampling
+    # 对 ROC 曲线降采样后绘图
     downsampled_data = {}
-    palette = sns.color_palette("Set1", n_colors=len(roc_dict)*2)  # Use Set1 color palette
-    palette = [palette[i] for i in range(len(palette)) if i != 5]  # Exclude yellow
+    palette = sns.color_palette("Set1", n_colors=len(roc_dict)*2)  # 使用 Set1 调色板
+    palette = [palette[i] for i in range(len(palette)) if i != 5]  # 跳过黄色
     linestyles = ['-', '--', '-.', ':']
     for i, n_projdims in enumerate(sorted(roc_dict.keys())): #enumerate([1, 3, 5, 10, 20, 30, 50, 999]): #
         colour = palette[i]
         linestyle = linestyles[i % len(linestyles)]
 
-        # Downsample the ROC curve data
+        # 对 ROC 曲线数据降采样
         fpr, tpr = roc_dict[n_projdims]["fpr"], roc_dict[n_projdims]["tpr"]
         tpr_std = roc_dict[n_projdims]["tpr_std"]
         indices = np.linspace(0, len(fpr) - 1, num=1000).astype(int)
         fpr, tpr = fpr[indices], tpr[indices]
 
-        # Plot the downsampled ROC curve
+        # 绘制降采样后的 ROC 曲线
         #auc = str(np.round(roc_dict[n_projdims]["auc"], 3))
         #auc_std = str(np.round(roc_dict[n_projdims]["auc_std"], 3))
         if n_projdims == 999:
@@ -202,24 +202,24 @@ def visualise_detection_results(config: dict):
                      linewidth=3,
                      alpha=0.8)
 
-        # Plot error boundaries
+        # 绘制误差范围
         if config["SHOW_STD_ON_ROC"]:
             plt.fill_between(fpr, tpr - tpr_std, tpr + tpr_std, color=colour, alpha=0.3)
 
-        # Store downsampled fpr and tpr in the dictionary
+        # 将降采样后的 FPR 和 TPR 存入字典
         downsampled_data[f'{n_projdims}_fpr'] = fpr
         downsampled_data[f'{n_projdims}_tpr'] = tpr
 
-    # Convert the dictionary to a DataFrame and transpose it
+    # 将字典转为 DataFrame 后转置
     downsampled_df = pd.DataFrame(downsampled_data)
 
-    # Save the transposed downsampled data to a CSV file
+    # 将转置后的降采样数据写入 CSV 文件
     downsampled_df.to_csv('results/roc_results.csv', index=False)
 
-    # Plotting the diagonal line for random guessing
+    # 绘制随机猜测对应的对角线
     plt.plot([0, 1], [0, 1], color='black', lw=2, linestyle='--', alpha=0.3)
 
-    # Set plot limits and labels
+    # 设置坐标轴范围和标签
     plt.xlim([0.0, 1.0])
     plt.xticks(fontsize=26)
     plt.ylim([0.0, 1.0])
@@ -230,42 +230,42 @@ def visualise_detection_results(config: dict):
     plt.grid(True, alpha=0.3)
     plt.tight_layout()
 
-    # Display the plot
+    # 显示图形
     plt.savefig("results/roc_curve.png")
 
     # ------------------------------------------------------------------------------------------------------------------
-    # Plot speed curve
+    # 绘制速度曲线
     sns.set_theme(style="whitegrid")
     fig, ax = plt.subplots(figsize=(10, 6))
 
-    # Create a DataFrame with filtered data
+    # 将筛选后的数据整理成 DataFrame
     speed_df = metrics_df[["avg_lps", "std_lps"]].sort_index()
 
-    # Plotting speed curves
+    # 绘制速度曲线
     sns.lineplot(x=speed_df.index, y=speed_df["avg_lps"], alpha=0.8)
     plt.fill_between(speed_df.index,
                      speed_df['avg_lps'] - speed_df['std_lps'], speed_df['avg_lps'] + speed_df['std_lps'], alpha=0.3)
 
-    # Set plot limits and labels
+    # 设置坐标轴范围和标签
     ax.set_xlabel("Number of Projected Dimensions", fontsize=22)
     ax.tick_params(axis='x', labelsize=20)
 
-    # Set linear ticks for x-axis
+    # 设置 x 轴的线性刻度
     linear_ticks = np.arange(0, max(speed_df.index) + 5, step=10)
     ax.set_xticks(linear_ticks)
     ax.set_xticklabels([f"{int(x)}" for x in linear_ticks])
 
-    # Set y-axis to log scale
+    # 将 y 轴设为对数刻度
     #ax.set_yscale("log")
     ax.set_ylabel('Speed (Lines per Second)', fontsize=22)
     ax.tick_params(axis='y', labelsize=20)
 
-    # Set limits for y-axis
+    # 设置 y 轴范围
     ax.set_ylim(0)
     ax.grid(True, alpha=0.3)
     plt.tight_layout()
 
-    # Display the plot
+    # 显示图形
     plt.savefig("results/dataset_speed_comparison.png")
     return None
 
@@ -276,18 +276,21 @@ def visualise_speed_results(config: dict):
     for filename in glob("results/speed_results_*.pkl"):
         with open(filename, 'rb') as f:
             speed_dict = pickle.load(f)
-            lps_dict = {int(key): np.mean(1 / np.array(value)) for key, value in speed_dict.items()}
-            std_dict = {int(key): np.std(1 / np.array(value)) for key, value in speed_dict.items()}
+            # 投影维数为 null 时保留所有输入波段，跳过稀疏随机投影。
+            lps_dict = {config["N_BANDS"] if key is None else int(key): np.mean(1 / np.array(value))
+                        for key, value in speed_dict.items()}
+            std_dict = {config["N_BANDS"] if key is None else int(key): np.std(1 / np.array(value))
+                        for key, value in speed_dict.items()}
 
-            # Convert time to lines per second
+            # 将每行处理耗时换算为每秒处理行数
             lps_df = pd.DataFrame(data={"avg_lps": lps_dict, "std_lps": std_dict})
 
     # ------------------------------------------------------------------------------------------------------------------
-    # Plot speed curve
+    # 绘制速度曲线
     sns.set_theme(style="whitegrid")
     fig, ax = plt.subplots(figsize=(10, 6))
 
-    # Plotting speed curves
+    # 绘制速度曲线
     sns.lineplot(x=lps_df.index,
                  y=lps_df["avg_lps"],
                  alpha=0.8)
@@ -296,35 +299,35 @@ def visualise_speed_results(config: dict):
                      lps_df["avg_lps"] + lps_df["std_lps"],
                      alpha=0.3)
 
-    # Set plot limits and labels
+    # 设置坐标轴范围和标签
     ax.set_xlabel("Number of Projected Dimensions", fontsize=16)
     ax.tick_params(axis='x', labelsize=14)
 
-    # Set linear ticks for x-axis
+    # 设置 x 轴的线性刻度
     linear_ticks = np.arange(0, max(lps_df.index) + 20, step=20)
     ax.set_xticks(linear_ticks)
-    ax.set_xticklabels([f"{int(x)}" for x in linear_ticks])  # Set linear x-ticks
+    ax.set_xticklabels([f"{int(x)}" for x in linear_ticks])  # 设置 x 轴的线性刻度
 
-    # Set y-axis to log scale
+    # 将 y 轴设为对数刻度
     # ax.set_yscale("log")
     ax.set_ylabel('Speed (Lines per Second)', fontsize=16)
     ax.tick_params(axis='y', labelsize=14)
 
-    # Set limits for y-axis
+    # 设置 y 轴范围
     ax.set_ylim(0)
     ax.grid(True, alpha=0.3)
     plt.tight_layout()
 
-    # Display the plot
+    # 显示图形
     plt.savefig("results/general_speed_comparison.png")
 
 
 def main():
-    # Import test configuration file from local directory
+    # 从当前目录读取实验配置
     with open("config_projection.yaml", "r") as config_file:
         config = yaml.safe_load(config_file)
 
-    # Visualise numerical results and save figure
+    # 绘制数值结果并保存图形
     visualise_detection_results(config=config)
     if config["RUN_SPEED_TEST"]:
         visualise_speed_results(config=config)

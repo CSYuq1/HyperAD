@@ -10,27 +10,27 @@ from detectors import rx_baseline, rt_ck_rxd, rx_bil, cdlss_ad, lbl_ad, erx
 
 def get_speed_results(config: dict):
     """
-    :param: config: dictionary with configuration file inputs
+    :param config: 从配置文件读取的实验参数字典。
     :return:
     """
 
-    # Perform grid search across all dataset parameter combinations
+    # 遍历数据尺寸参数的所有组合
     idx = 0
     for n_pixels, n_lines, n_bands in itertools.product(config["N_PIXELS"], config["N_LINES"], config["N_BANDS"]):
-        # Store current params
+        # 保存当前数据尺寸参数
         params_dict = {"n_pixels": n_pixels,
                        "n_lines": n_lines,
                        "n_bands": n_bands}
 
-        # Create hsi line sampler from dummy dataset (only use current number of pixels, lines and bands)
+        # 根据当前像素数、扫描线数和波段数生成模拟数据及逐行采样器
         line_sampler = Sampler(array=(np.random.rand(n_pixels, n_lines, n_bands) * 10000).astype(int),
                                axis=1)
         line_sampler.reset()
 
-        # Define detectors and store in dictionary
+        # 创建检测器并存入字典
         detector_dict = {}
 
-        # Configure RX Baseline detector
+        # 配置 RX 基线检测器
         if config["rx_baseline"]["include"]:
             rx_baseline_detector = rx_baseline.RXBaseline(n_bands=n_bands,
                                                           n_pixels=n_pixels,
@@ -39,7 +39,7 @@ def get_speed_results(config: dict):
                                                           normalise_md=config["rx_baseline"]["normalise_md"])
             detector_dict["rx_baseline"] = rx_baseline_detector
 
-        # Configure RT-CK-RXD detector
+        # 配置 RT-CK-RXD 检测器
         if config["rt_ck_rxd"]["include"]:
             rt_ck_rxd_detector = rt_ck_rxd.RT_CK_RXD(n_bands=n_bands,
                                                      n_pixels=n_pixels,
@@ -47,7 +47,7 @@ def get_speed_results(config: dict):
                                                      normalise_md=config["rt_ck_rxd"]["normalise_md"])
             detector_dict["rt_ck_rxd"] = rt_ck_rxd_detector
 
-        # Configure RX-BIL detector
+        # 配置 RX-BIL 检测器
         if config["rx_bil"]["include"]:
             rx_bil_detector = rx_bil.RX_BIL(n_bands=n_bands,
                                             n_pixels=n_pixels,
@@ -56,7 +56,7 @@ def get_speed_results(config: dict):
                                             normalise_md=config["rx_bil"]["normalise_md"])
             detector_dict["rx_bil"] = rx_bil_detector
 
-        # Configure CDLSS-AD detector
+        # 配置 CDLSS-AD 检测器
         if config["cdlss_ad"]["include"]:
             cdlss_ad_detector = cdlss_ad.CDLSS_AD(n_bands=n_bands,
                                                   n_pixels=n_pixels,
@@ -64,7 +64,7 @@ def get_speed_results(config: dict):
                                                   normalise_md=config["cdlss_ad"]["normalise_md"])
             detector_dict["cdlss_ad"] = cdlss_ad_detector
 
-        # Configure LBL-AD detector
+        # 配置 LBL-AD 检测器
         if config["lbl_ad"]["include"]:
             lbl_ad_detector = lbl_ad.LblAD(n_bands=n_bands,
                                            n_pixels=n_pixels,
@@ -73,7 +73,7 @@ def get_speed_results(config: dict):
                                            normalise_md=config["lbl_ad"]["normalise_md"])
             detector_dict["lbl_ad"] = lbl_ad_detector
 
-        # Configure ERX detector
+        # 配置 ERX 检测器
         if config["erx"]["include"]:
             erx_detector = erx.ERX(n_bands=n_bands,
                                    n_pixels=n_pixels,
@@ -83,36 +83,36 @@ def get_speed_results(config: dict):
                                    normalise_md=config["erx"]["normalise_md"])
             detector_dict["erx"] = erx_detector
 
-        # Iterate over each detector for evaluation
+        # 依次评估各检测器
         speed_dict = {}
         print(f"Detectors being evaluated for {n_pixels} pixels, {n_lines} lines, and {n_bands} bands.")
         for model_name, detector in tqdm(detector_dict.items(), disable=True):
-            # Repeat experiment multiple times if specified
+            # 按配置重复运行实验
             processing_time_list = []
             n_repeats = config["N_REPEATS"]
             print(f"Evaluating {model_name}...")
             for i in range(n_repeats):
-                # Create simulator and run simulation
+                # 创建仿真器并运行仿真
                 sim = DetectionSimulator(sampler=line_sampler,
                                          detector=detector)
                 _, seconds_per_line = sim.run(disable_progress_bar=False, save_results=False)
 
-                # Accumulate processing speeds across each iteration
+                # 收集每次实验的处理耗时
                 processing_time_list.append(seconds_per_line)
 
-            # Save processing frequency for current detector
+            # 保存当前检测器的处理耗时
             speed_dict[model_name] = processing_time_list
             print(f"Average processing speed: {1 / np.mean(processing_time_list)} lps.")
 
-        # Include model params so speed results are identifiable to dataset size
+        # 将数据尺寸参数写入结果，以便区分各组测速结果
         results_dict = {"params": params_dict,
                         "time": speed_dict}
 
-        # Create local results directory if folder is missing
+        # 如果结果目录不存在，则创建它
         if os.path.exists("results") is False:
             os.makedirs("results")
 
-        # Save results after every unique param combination to minimise loss if error occurs
+        # 每完成一种参数组合就保存结果，避免后续出错时丢失数据
         filename = f"results/results_{n_pixels}pixels_{n_lines}lines_{n_bands}bands"
         with open(fr"{filename}.pkl", 'wb') as f:
             pickle.dump(results_dict, f)
@@ -120,11 +120,11 @@ def get_speed_results(config: dict):
 
 
 def main():
-    # Import test configuration file from local directory
+    # 从当前目录读取实验配置
     with open("config_speed.yaml", "r") as config_file:
         config = yaml.safe_load(config_file)
 
-    # Run experiments and save numerical results
+    # 运行实验并保存数值结果
     get_speed_results(config=config)
     return None
 

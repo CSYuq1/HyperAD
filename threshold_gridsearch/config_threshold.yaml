@@ -1,16 +1,17 @@
-# Configuration file for running speed test
-# Dataset directory for testing
+# 异常阈值网格搜索配置
+# 测试用数据文件路径
 HSI_DIR: "data/snp_dataset/snp_msi.npy"
 MASK_DIR: "data/snp_dataset/snp_mask.npy"
 REVERSE: False
 
-# List of threshold values to be tested against each model
+# 用于评估各算法的候选阈值
 THRESHOLD_LIST: [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6]
 
-# General detector params
+# 通用实验参数
 N_REPEATS: 5
+SKIP_METRICS: False
 
-# Define models to include in test and their parameters
+# 指定参与测试的算法及其参数
 erx:
   include: True
   buffer_len: 99

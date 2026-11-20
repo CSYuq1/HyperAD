@@ -1,16 +1,16 @@
-# Configuration file for running speed test
-# Dataset directory for testing
+# 检测性能评估配置
+# 测试用数据文件路径
 HSI_DIR: "data/beach_dataset/beach_hsi.npy"
 MASK_DIR: "data/beach_dataset/beach_mask.npy"
 REVERSE: False
 
-# General detector params
+# 通用实验参数
 N_REPEATS: 5
 
-# Skip metrics calculation in show results
+# 汇总结果时是否跳过指标计算
 SKIP_METRICS: False
 
-# Define models to include in test and their parameters
+# 指定参与测试的算法及其参数
 erx:
   include: True
   buffer_len: 99

@@ -1,17 +1,17 @@
-# Configuration file for running speed test
-# Dataset directory for testing
+# 稀疏随机投影消融实验配置
+# 测试用数据文件路径
 HSI_DIR: "data/beach_dataset/beach_hsi.npy"
 MASK_DIR: "data/beach_dataset/beach_mask.npy"
 REVERSE: False
 
-# General detector params
+# 通用实验参数
 N_REPEATS: 1
 
-# Skip metrics calculation in show results
+# 汇总结果时是否跳过指标计算
 SKIP_METRICS: False
 SHOW_STD_ON_ROC: True
 
-# ERX Params
+# ERX 参数
 BUFFER_LEN: 99
 DIMENSION_LIST: [1, 1, 3, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, null]
 MOMENTUM: 0.1
@@ -19,7 +19,7 @@ LINE_OFFSET: 0
 NORMALISE_MD: True
 THRESHOLD: 5
 
-# General speed test params
+# 速度实验的通用参数
 RUN_SPEED_TEST: False
 N_PIXELS: 500
 N_LINES: 3000

@@ -14,17 +14,17 @@ from sklearn.metrics import accuracy_score, recall_score, precision_score, \
 def visualise_results(config: dict):
     """
     """
-    # Load anomaly ground truth
+    # 加载异常标注
     mask_dir = config["MASK_DIR"]
 
-    # Load mask (check if reversed or not)
+    # 根据配置加载标注掩膜，必要时沿扫描方向翻转
     if config["REVERSE"] is False:
         hsi_mask = np.load(f"../{mask_dir}")
     else:
         hsi_mask = np.flip(np.load(f"../{mask_dir}"), axis=1)
     y_true = hsi_mask.flatten()
 
-    # Loop through all model result files
+    # 遍历各算法的结果文件
     roc_dict = {}
     metrics_dict = {}
     metrics_df = None
@@ -33,17 +33,17 @@ def visualise_results(config: dict):
         with open(filename, 'rb') as f:
             results_dict = pickle.load(f)
 
-        # Extract model name from results filename
+        # 从结果文件名提取算法名称
         model = filename.split("results_")[1].split(".")[0]
 
-        # Convert time to lines per second
+        # 将每行处理耗时换算为每秒处理行数
         metrics_dict["avg_lps"] = np.mean(1 / np.array(results_dict["times"]))
         metrics_dict["std_lps"] = np.std(1 / np.array(results_dict["times"]))
 
-        # Get detection results array/mask
+        # 获取检测结果图或掩膜
         detection_results = np.nan_to_num(np.array(results_dict["md_maps"])).mean(axis=0)
 
-        # Save prediction map mask
+        # 保存预测掩膜
         threshold = config[model]["threshold"]
         plt.imsave(f"results/detection_map_{model}.png",
                    np.where(detection_results > threshold, 1, 0),
@@ -55,11 +55,11 @@ def visualise_results(config: dict):
                    format="png",
                    cmap="turbo")
 
-        # Skip the following metrics calculations if specified (useful for only generating heatmaps)
+        # 按配置跳过后续指标计算，比如只需要生成热力图时
         if config["SKIP_METRICS"]:
             continue
 
-        # Loop through all detection maps and calculate metrics
+        # 遍历异常分数图并计算评价指标
         tpr_list, fpr_list, auc_list = [], [], []
         auc_dt_list, auc_ft_list, auc_TD_list, auc_BS_list = [], [], [], []
         f1_list, precision_list, recall_list = [], [], []
@@ -68,12 +68,12 @@ def visualise_results(config: dict):
         for md_map in results_dict["md_maps"]:
             md = np.nan_to_num(md_map).flatten()
 
-            # Compute ROC curve
+            # 计算 ROC 曲线
             fpr, tpr, thresholds = roc_curve(y_true, md)
             fpr_list.append(fpr)
             tpr_list.append(tpr)
 
-            # Compute Area under the ROC Curve metrics
+            # 计算 ROC 曲线下面积及相关指标
             auc = roc_auc_score(y_true, md)
             auc_list.append(auc)
 
@@ -89,7 +89,7 @@ def visualise_results(config: dict):
             auc_BS = (auc - auc_ft + 1) / 2
             auc_BS_list.append(auc_BS)
 
-            # Get binary predictions and compute classification metrics
+            # 根据阈值生成二值预测并计算分类指标
             y_pred = np.where(md > threshold, 1, 0)
             f1_list.append(f1_score(y_true, y_pred))
             precision_list.append(precision_score(y_true, y_pred))
@@ -102,23 +102,23 @@ def visualise_results(config: dict):
             fn_list.append(int(fn))
             tp_list.append(int(tp))
 
-        # Common FPR points for interpolation (e.g., 100 evenly spaced points)
+        # 选取公共的假正率（FPR）采样点用于插值，例如 100 个等距点
         fpr_mean = np.linspace(0, 1, 1000)
 
-        # Interpolate TPR values for each iteration at common FPR points
+        # 将各次实验的真正率（TPR）插值到同一组 FPR 采样点
         tprs_interpolated = []
         for fpr, tpr in zip(fpr_list, tpr_list):
             tpr_interpolated = np.interp(fpr_mean, fpr, tpr)
             tprs_interpolated.append(tpr_interpolated)
 
-        # Convert list to array for easier computation
+        # 将列表转成数组以便计算
         tprs_interpolated = np.array(tprs_interpolated)
 
-        # Calculate the mean and standard deviation of TPR across iterations
+        # 计算多次实验的 TPR 均值和标准差
         tpr_mean = np.mean(tprs_interpolated, axis=0)
         tpr_std = np.std(tprs_interpolated, axis=0)
 
-        # Get aggregate roc results
+        # 汇总 ROC 结果
         metrics_dict["mean_auc"] = np.mean(auc_list)
         metrics_dict["std_auc"] = np.std(auc_list)
         roc_dict[f"{model}"] = {"fpr": fpr_mean,
@@ -127,7 +127,7 @@ def visualise_results(config: dict):
                                 "auc": np.mean(auc_list),
                                 "auc_std": np.std(auc_list)}
 
-        # Additional AUC metrics
+        # 其他 AUC 指标
         metrics_dict["mean_auc_dt"] = np.mean(auc_dt_list)
         metrics_dict["std_auc_dt"] = np.std(auc_dt_list)
         metrics_dict["mean_auc_ft"] = np.mean(auc_ft_list)
@@ -137,7 +137,7 @@ def visualise_results(config: dict):
         metrics_dict["mean_auc_bs"] = np.mean(auc_BS_list)
         metrics_dict["std_auc_bs"] = np.std(auc_BS_list)
 
-        # Get binary predictions and compute classification metrics
+        # 根据阈值生成二值预测并计算分类指标
         metrics_dict["f1_score"] = np.mean(f1_list)
         metrics_dict["recall"] = np.mean(recall_list)
         metrics_dict["precision"] = np.mean(precision_list)
@@ -148,31 +148,31 @@ def visualise_results(config: dict):
         metrics_dict["false_negative"] = int(np.mean(fn_list))
         metrics_dict["true_positive"] = int(np.mean(tp_list))
 
-        # Create dataframe for first results dictionary loaded
+        # 用第一组结果初始化 DataFrame
         if metrics_df is None:
             metrics_df = pd.DataFrame.from_dict(metrics_dict,
                                                 orient="index",
                                                 columns=[model])
-        # Add new column for each result dictionary after the first
+        # 从第二组结果开始，每组添加一列
         else:
             metrics_df[model] = metrics_dict
 
-    # Transpose dataframe so that models are now rows
+    # 转置 DataFrame，使每行对应一个算法
     metrics_df = metrics_df.T
     metrics_df.index.name = "Model"
 
-    # Write compiled tabulated results to csv
+    # 将汇总表写入 CSV 文件
     metrics_df.round(3).to_csv("results/formatted_results.csv")
 
-    # Plot ROC Curve
+    # 绘制 ROC 曲线
     plt.figure(figsize=(10, 10))
 
-    # Plotting ROC curves with downsampling
+    # 对 ROC 曲线降采样后绘图
     downsampled_data = {}
-    palette = sns.color_palette("Set1", n_colors=len(roc_dict)+5)  # Use Set1 color palette
-    palette = [palette[i] for i in range(len(palette)) if i != 5]  # Exclude yellow
+    palette = sns.color_palette("Set1", n_colors=len(roc_dict)+5)  # 使用 Set1 调色板
+    palette = [palette[i] for i in range(len(palette)) if i != 5]  # 跳过黄色
     for i, model_name in enumerate(roc_dict.keys()):
-        # Custom model names
+        # 自定义图例中显示的算法名称
         if model_name == "erx":
             custom_name = "ERX"
             colour = palette[0]
@@ -198,13 +198,13 @@ def visualise_results(config: dict):
             colour = palette[i + 5]
             linestyle = "-"
 
-        # Downsample the ROC curve data
+        # 对 ROC 曲线数据降采样
         fpr, tpr = roc_dict[model_name]["fpr"], roc_dict[model_name]["tpr"]
         tpr_std = roc_dict[model_name]["tpr_std"]
         indices = np.linspace(0, len(fpr) - 1, num=1000).astype(int)
         fpr, tpr = fpr[indices], tpr[indices]
 
-        # Plot the downsampled ROC curve
+        # 绘制降采样后的 ROC 曲线
         auc = str(np.round(roc_dict[model_name]["auc"], 3))
         auc_std = str(np.round(roc_dict[model_name]["auc_std"], 3))
         sns.lineplot(x=fpr,
@@ -216,20 +216,20 @@ def visualise_results(config: dict):
                      alpha=0.8)
         plt.fill_between(fpr, tpr-tpr_std, tpr+tpr_std, color=colour, alpha=0.3)
 
-        # Store downsampled fpr and tpr in the dictionary
+        # 将降采样后的 FPR 和 TPR 存入字典
         downsampled_data[f'{model_name}_fpr'] = fpr
         downsampled_data[f'{model_name}_tpr'] = tpr
 
-    # Convert the dictionary to a DataFrame and transpose it
+    # 将字典转为 DataFrame 后转置
     downsampled_df = pd.DataFrame(downsampled_data)
 
-    # Save the transposed downsampled data to a CSV file
+    # 将转置后的降采样数据写入 CSV 文件
     downsampled_df.to_csv('results/roc_results.csv', index=False)
 
-    # Plotting the diagonal line for random guessing
+    # 绘制随机猜测对应的对角线
     plt.plot([0, 1], [0, 1], color='black', lw=3, linestyle='--', alpha=0.3)
 
-    # Set plot limits and labels
+    # 设置坐标轴范围和标签
     plt.xlim([0.0, 1.0])
     plt.xticks(fontsize=26)
     plt.ylim([0.0, 1.0])
@@ -240,7 +240,7 @@ def visualise_results(config: dict):
     plt.grid(True, alpha=0.3)
     plt.tight_layout()
 
-    # Display the plot
+    # 显示图形
     plt.savefig("results/roc_curve.png")
     return None
 
@@ -248,24 +248,24 @@ def visualise_results(config: dict):
 def visualise_boxplots(config: dict):
     """
         """
-    # Load anomaly ground truth
+    # 加载异常标注
     mask_dir = config["MASK_DIR"]
 
-    # Load mask (check if reversed or not)
+    # 根据配置加载标注掩膜，必要时沿扫描方向翻转
     if config["REVERSE"] is False:
         hsi_mask = np.load(f"../{mask_dir}")
     else:
         hsi_mask = np.flip(np.load(f"../{mask_dir}"), axis=1)
 
-    # Loop through all model result files
+    # 遍历各算法的结果文件
     data = []
     for i, filename in tqdm(enumerate(glob("results/detection_results_*.pkl"))):
         with open(filename, 'rb') as f:
             results_dict = pickle.load(f)
 
-        # Extract model name from results filename
+        # 从结果文件名提取算法名称
         model_name = filename.split("results_")[1].split(".")[0]
-        # Custom model names
+        # 自定义图例中显示的算法名称
         if model_name == "erx":
             model_name = "ERX"
         elif model_name == "lbl_ad":
@@ -278,66 +278,66 @@ def visualise_boxplots(config: dict):
         elif model_name == "rt_ck_rxd":
             model_name = "RT-CK-RXD"
 
-        # Get detection results array/mask
+        # 获取检测结果图或掩膜
         md_map = np.nan_to_num(np.array(results_dict["md_maps"])).mean(axis=0)
 
-        # Normalize distance values to be between 0 and 1
+        # 将距离值缩放到 [0, 1]
         distance_values_normalized = (md_map - md_map.min()) / (md_map.max() - md_map.min())
 
-        # Flatten arrays
+        # 将数组展平
         distance_values_flat = distance_values_normalized.flatten()
         mask_flat = hsi_mask.flatten()
 
-        # Add to the data list
+        # 加入数据列表
         data.append(pd.DataFrame({
             'Distance': distance_values_flat,
             'Mask': mask_flat,
             'Model': [model_name] * len(distance_values_flat)
         }))
 
-    # Combine all DataFrames
+    # 合并所有 DataFrame
     combined_data = pd.concat(data)
 
-    # Set up the plot
+    # 准备画布
     plt.figure(figsize=(18, 9))
 
-    # Create boxplots with Seaborn
+    # 用 Seaborn 绘制箱线图
     sns.boxplot(x='Model',
                 y='Distance',
                 hue='Mask',
                 data=combined_data,
-                hue_order=[0, 1],  # Set order for hues
-                dodge=True,  # Separate boxplots for each hue
-                palette={0: 'blue', 1: 'red'},  # Automatic color palette
+                hue_order=[0, 1],  # 指定颜色分组的显示顺序
+                dodge=True,  # 按颜色分组并排显示箱线图
+                palette={0: 'blue', 1: 'red'},  # 自动选用调色板
                 boxprops=dict(alpha=.7),
                 whis=(0, 100),
-                showfliers=True)  # Separate boxplots for each hue
+                showfliers=True)  # 按颜色分组并排显示箱线图
 
-    # Customize plot aesthetics
+    # 调整图形样式
     plt.ylabel("Normalised Mahalanobis Distance", fontsize=26)
     plt.xlabel(None, fontsize=26)
     plt.xticks(fontsize=26)
     plt.yticks(fontsize=26)
-    plt.ylim(0, 1)  # Ensure the y-axis is within [0, 1]
+    plt.ylim(0, 1)  # 将 y 轴范围限制在 [0, 1]
 
-    # Create custom legend labels and colors
+    # 自定义图例标签和颜色
     handles = [
         plt.Rectangle((0, 0), 1, 1, color=(0, 0, 1, 0.5), label='Background'),
         plt.Rectangle((0, 0), 1, 1, color=(1, 0, 0, 0.5), label='Anomalies')
     ]
     plt.legend(handles=handles, loc='upper right', fontsize=26, frameon=True)
 
-    # Show the plot
+    # 显示图形
     plt.tight_layout()
     plt.savefig("results/boxplots.png")
 
 
 def main():
-    # Import test configuration file from local directory
+    # 从当前目录读取实验配置
     with open("config_detection.yaml", "r") as config_file:
         config = yaml.safe_load(config_file)
 
-    # Visualise numerical results and save figure
+    # 绘制数值结果并保存图形
     visualise_results(config=config)
     visualise_boxplots(config=config)
     return None

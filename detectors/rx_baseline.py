@@ -6,12 +6,12 @@ from utils.simulation_core import Detector
 
 class RXBaseline(Detector):
     """
-    A very basic dynamic, real-time model implementation for detecting anomalies.
-    Used as a baseline approach for comparing performance to other methods.
-    Implementation published in:
+    动态逐行检测异常的 RX 基线实现。
+    用于与其他检测方法比较性能。
+    实现发表于以下论文：
     Garske, Samuel and Evans, Bradley and Artlett, Christopher and Wong, KC, 2024.
     ERX - a Fast Real-Time Anomaly Detection Algorithm for Hyperspectral Line-Scanning
-    arXiv preprint arXiv:2408.14947
+    arXiv 预印本 arXiv:2408.14947
     """
     def __init__(self,
                  n_bands: int,
@@ -22,17 +22,17 @@ class RXBaseline(Detector):
                  line_offset: int = 0,
                  normalise_md: bool = False):
         """
-        :param n_bands: no. of hyperspectral bands/channels
-        :param n_pixels: no. of pixels per line
-        :param buffer_len: maximum no. of lines stored in rolling buffer
-        :param pixel_dropout: fraction of pixels to be dropped out
-        :param bands_dropout: fraction of bands to be dropped out
-        :param line_offset: no. of lines between current line and the line prediction is made for
-                e.g. line_offset = 1 will predict anomalies for the second last line captured
-        :param normalise_md: normalises mahalanobis distance across each line
+        :param n_bands: 高光谱波段数（通道数）。
+        :param n_pixels: 每条扫描线的像素数。
+        :param buffer_len: 滚动缓冲区最多可存放的扫描线数。
+        :param pixel_dropout: 要丢弃的像素比例。
+        :param bands_dropout: 要丢弃的波段比例。
+        :param line_offset: 当前输入行与输出结果所对应的扫描线之间的行数差。
+                例如 line_offset = 1 时，输出最近采集的倒数第二行的结果。
+        :param normalise_md: 是否按行标准化马氏距离。
         """
 
-        # Store inputs as attributes
+        # 将输入参数保存为实例属性
         self.n_bands = n_bands
         self.n_pixels = n_pixels
         self.buffer_len = buffer_len
@@ -41,51 +41,51 @@ class RXBaseline(Detector):
         self.bands_dropout = bands_dropout
         self.normalise_md = normalise_md
 
-        # Create buffer and line count tracker
+        # 创建缓冲区和扫描线计数器
         self.line_count = 0
         self.buffer = deque(maxlen=buffer_len)
 
     def forward(self, x):
-        # Append new line to buffer
+        # 将新扫描线加入缓冲区
         self.buffer.append(x)
         self.line_count += 1
 
-        # Check if buffer filled
+        # 检查缓冲区是否已填满
         if self.line_count >= self.buffer_len:
-            # Convert line buffer into pixel array
+            # 将缓冲区中的扫描线合并为像素数组
             pixel_array = np.array(self.buffer).reshape(-1, self.n_bands)
 
-            # Drop pixels from array if specified
+            # 按设置从数组中丢弃部分像素
             if self.pixel_dropout:
                 indices = np.random.choice(np.arange(len(pixel_array)),
                                            size=int((1 - self.pixel_dropout) * len(pixel_array)),
                                            replace=False)
                 pixel_array = pixel_array[indices]
 
-            # Drop bands from array if specified
+            # 按设置从数组中丢弃部分波段
             if self.bands_dropout:
                 bands = np.random.choice(np.arange(self.n_bands),
                                          size=int((1 - self.bands_dropout) * self.n_bands),
                                          replace=False)
                 pixel_array = pixel_array[:, bands]
 
-            # Calculate mean and covariance across pixel bands
+            # 用保留的像素与波段计算均值和协方差
             mean = pixel_array.mean(axis=0)
             cov = np.cov(pixel_array, rowvar=False)
             inv_cov = np.linalg.inv(cov)
 
-            # Get mahalanobis distance
+            # 计算马氏距离
             md = distance.cdist(self.buffer[-self.line_offset - 1],
                                 mean.reshape(1, -1),
                                 metric='mahalanobis',
                                 VI=inv_cov).flatten()
 
-            # If specified, normalise current line md using the line mean and standard dev
+            # 启用标准化时，使用本行马氏距离的均值和标准差对其标准化
             if self.normalise_md:
                 md = (md - md.mean()) / md.std()
             return md
 
-            # Returns None if buffer not filled yet
+            # 尚未达到开始检测的行数时返回 None
         else:
             return None
 

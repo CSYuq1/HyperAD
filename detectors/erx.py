@@ -6,11 +6,11 @@ from sklearn.random_projection import SparseRandomProjection
 
 class ERX(Detector):
     """
-    A fast RX variant that updates the mean and covariance using exponentially moving statistics
-    Implementation published in:
+    一种快速的 RX 变体，采用指数移动更新均值和协方差。
+    实现发表于以下论文：
     Garske, Samuel and Evans, Bradley and Artlett, Christopher and Wong, KC, 2024.
     ERX - a Fast Real-Time Anomaly Detection Algorithm for Hyperspectral Line-Scanning
-    arXiv preprint arXiv:2408.14947
+    arXiv 预印本 arXiv:2408.14947
     """
     def __init__(self,
                  n_bands: int,
@@ -20,15 +20,15 @@ class ERX(Detector):
                  momentum: float = 0.1,
                  normalise_md: bool = False):
         """
-        :param n_bands: number of hyperspectral bands/channels from camera
-        :param n_pixels: number of pixels per line (line width)
-        :param buffer_len: number of lines processed before beginning detection
-        :param n_projdims: number of dimensions after dimensionality reduction using random sparse projection
-        :param momentum: the weighting factor placed on the most recent line's mean/covariance
-                1 - momentum is the weighting placed on the previous mean/covariance
-        :param normalise_md: normalises mahalanobis distance across each line
+        :param n_bands: 相机输出的高光谱波段数（通道数）。
+        :param n_pixels: 每条扫描线的像素数，即扫描线宽度。
+        :param buffer_len: 处理到第几条扫描线时开始输出分数。
+        :param n_projdims: 稀疏随机投影的目标维数。
+        :param momentum: 当前输入行的均值和协方差在更新时所占的权重。
+                更新前的均值和协方差所占的权重为 1 - momentum。
+        :param normalise_md: 是否按行标准化马氏距离。
         """
-        # Store inputs as attributes
+        # 将输入参数保存为实例属性
         self.n_bands = n_bands
         self.n_pixels = n_pixels
         self.momentum = momentum
@@ -36,62 +36,62 @@ class ERX(Detector):
         self.buffer_len = buffer_len
         self.normalise_md = normalise_md
 
-        # Instantiate online tracking variables
+        # 初始化随输入更新的状态变量
         self.cov = None
         self.mean = None
         self.line_count = 0
 
-        # Instantiate small identity matrix and sparse random projection (SRP) object
+        # 构造乘以小系数的单位矩阵，并创建稀疏随机投影（SRP）对象
         self.I_small = np.identity(n_projdims) * 1e-5
         self.random_projector = SparseRandomProjection(n_components=n_projdims)
         self.random_projector.fit(X=np.ones(shape=(n_pixels, n_bands)))
 
-    # Takes a line as input and outputs AD result
+    # 接收一条扫描线，输出异常检测结果
     def forward(self, x):
         """
-        :param x: line of hyperspectral pixels with shape (n_pixels, n_bands)
-        :return: anomaly predictions or raw detector outputs with shape (n_pixels,)
+        :param x: 一条高光谱扫描线，形状为 (n_pixels, n_bands)。
+        :return: 形状为 (n_pixels,) 的马氏距离数组，可选按行标准化。预热时返回 None。
         """
-        # Project hyperspectral bands to lower dimensions
+        # 将像素的高光谱向量投影到更低维
         z = self.random_projector.transform(x)
 
-        # Get mean and covariance of current line
+        # 计算当前行的均值和协方差
         line_mean = z.mean(axis=0)
         line_cov = np.cov(z, rowvar=False) + self.I_small
 
-        # Update running statistics
+        # 更新背景统计量
         if self.line_count == 0:
-            # Initial values approximated by first line stats
+            # 用首行的统计量初始化背景
             self.mean = line_mean
             self.cov = line_cov
         else:
-            # Exponential moving stats
+            # 指数移动更新统计量
             self.mean -= (self.mean - line_mean) * self.momentum
             self.cov -= (self.cov - line_cov) * self.momentum
 
         self.line_count += 1
 
-        # Check if buffer filled (begin anomaly detection)
+        # 检查是否达到开始检测的行数
         if self.line_count >= self.buffer_len:
-            # Use Cholesky decomposition to get Mahalanobis distance
+            # 使用 Cholesky 分解计算马氏距离
             delta = z - self.mean
             md = mahalanobis_cholesky(delta=delta,
                                       cov=self.cov,
                                       I_small=self.I_small)
 
-            # If specified, normalise current line md using the line mean and standard dev
+            # 启用标准化时，使用本行马氏距离的均值和标准差对其标准化
             if self.normalise_md:
                 md = (md - md.mean()) / md.std()
             return md
 
-        # Returns None if buffer not filled yet
+        # 尚未达到开始检测的行数时返回 None
         else:
             return None
 
-    # Reset detector
+    # 重置检测器
     def reset(self):
         """
-        Resets ERX to initial params
+        清空 ERX 的统计量和行计数，并重新生成稀疏随机投影。
         """
         self.cov = None
         self.mean = None
@@ -101,9 +101,9 @@ class ERX(Detector):
 
 
 def mahalanobis_cholesky(delta, cov, I_small):
-    # Decompose covariance into lower triangle
+    # 对矩阵进行 Cholesky 分解，得到下三角因子
     L = np.linalg.cholesky(cov + I_small)
 
-    # Use forward substitution and norm to solve for Mahalanobis dist
+    # 通过前向代入求解三角方程，再取范数得到马氏距离
     Z = np.linalg.solve(L, delta.T)
     return np.linalg.norm(Z, axis=0)

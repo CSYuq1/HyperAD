@@ -7,9 +7,9 @@ from sklearn.random_projection import SparseRandomProjection
 
 class ERXwAblation(Detector):
     """
-    This class is similar as the standard ERX, but has conditional statements that are triggered by a "none"
-    value for n_projdims and momentum. For n_projdims == none, ERX will simply default to using no sparse random
-    projection. For momentum == none, ERX will use accumulating mean and covariance using Welford's algorithm.
+    用于消融实验的 ERX 变体。将 n_projdims 或 momentum 设为 None，
+    可分别关闭相应组件。n_projdims 为 None 时跳过稀疏随机投影；
+    momentum 为 None 时使用 Welford 算法逐步累积均值和协方差。
     """
     def __init__(self,
                  n_bands: int,
@@ -20,17 +20,17 @@ class ERXwAblation(Detector):
                  line_offset: int = 0,
                  normalise_md: bool = False):
         """
-        :param n_bands: no. of hyperspectral bands/channels
-        :param n_pixels: no. of pixels per line
-        :param buffer_len: maximum no. of lines stored in rolling buffer
-        :param n_projdims: no. of dimensions after dimensionality reduction using random sparse projection
-        :param momentum: the weighting factor placed on the most recent line's mean/covariance
-                1 - momentum is the weighting placed on the previous mean/covariance
-        :param line_offset: no. of lines between current line and the line prediction is made for
-                e.g. line_offset = 1 will predict anomalies for the second last line captured
-        :param normalise_md: normalises mahalanobis distance across each line
+        :param n_bands: 高光谱波段数（通道数）。
+        :param n_pixels: 每条扫描线的像素数。
+        :param buffer_len: 滚动缓冲区最多可存放的扫描线数。
+        :param n_projdims: 稀疏随机投影的目标维数。
+        :param momentum: 当前输入行的均值和协方差在更新时所占的权重。
+                更新前的均值和协方差所占的权重为 1 - momentum。
+        :param line_offset: 当前输入行与输出结果所对应的扫描线之间的行数差。
+                例如 line_offset = 1 时，输出最近采集的倒数第二行的结果。
+        :param normalise_md: 是否按行标准化马氏距离。
         """
-        # Store inputs as attributes
+        # 将输入参数保存为实例属性
         self.n_bands = n_bands
         self.n_pixels = n_pixels
         self.momentum = momentum
@@ -39,15 +39,15 @@ class ERXwAblation(Detector):
         self.line_offset = line_offset
         self.normalise_md = normalise_md
 
-        # Create buffer
+        # 创建缓冲区
         self.buffer = deque(maxlen=buffer_len)
 
-        # Instantiate online tracking variables
+        # 初始化随输入更新的状态变量
         self.cov = None
         self.mean = None
         self.line_count = 0
 
-        # Instantiate small identity matrix and dimensionality reduction object
+        # 构造乘以小系数的单位矩阵，并创建降维对象
         if self.n_projdims:
             self.I_small = np.identity(n_projdims) * 1e-5
             self.random_projector = SparseRandomProjection(n_components=n_projdims)
@@ -55,69 +55,69 @@ class ERXwAblation(Detector):
         else:
             self.I_small = np.identity(n_bands) * 1e-5
 
-    # Takes a line as input and outputs AD result
+    # 接收一条扫描线，输出异常检测结果
     def forward(self, x):
         """
-        :param x: line of hyperspectral pixels with shape (n_pixels, n_bands)
-        :return: anomaly predictions or raw detector outputs with shape (n_pixels, )
+        :param x: 一条高光谱扫描线，形状为 (n_pixels, n_bands)。
+        :return: 形状为 (n_pixels,) 的异常检测输出，预热时返回 None。
         """
-        # Project hyperspectral bands to lower dimensions
+        # 将像素的高光谱向量投影到更低维
         if self.n_projdims:
             z = self.random_projector.transform(x)
         else:
             z = x
 
-        # Get mean and covariance of current line
+        # 计算当前行的均值和协方差
         line_mean = z.mean(axis=0)
         line_cov = np.cov(z, rowvar=False) + self.I_small
 
-        # Update running statistics
+        # 更新背景统计量
         if self.line_count == 0:
-            # Initial values approximated by first line stats
+            # 用首行的统计量初始化背景
             self.mean = line_mean
             self.cov = line_cov
         else:
             if self.momentum:
-                # Exponential moving stats
+                # 指数移动更新统计量
                 self.mean -= (self.mean - line_mean) * self.momentum
                 self.cov -= (self.cov - line_cov) * self.momentum
             else:
-                # Welford's algorithm for accumulating stats
+                # 用 Welford 算法逐步累积统计量
                 total_pixels = self.n_pixels * self.line_count
 
-                # Update global mean
+                # 更新全局均值
                 delta = line_mean - self.mean
                 self.mean = ((total_pixels * self.mean + self.n_pixels * line_mean) /
                         (self.line_count * self.n_pixels + self.n_pixels))
 
-                # Update global covariance
-                cov_delta = np.outer(delta, delta)  # Outer product for the mean difference
+                # 更新全局协方差
+                cov_delta = np.outer(delta, delta)  # 计算均值差向量的外积
                 self.cov = ((total_pixels * self.cov + (self.n_pixels - 1) * line_cov +
                             (total_pixels * self.n_pixels) / (total_pixels + self.n_pixels) * cov_delta)
                             / (total_pixels + self.n_pixels - 1))
 
-        # Append line to buffer
+        # 将当前扫描线加入缓冲区
         self.line_count += 1
         self.buffer.append(z)
 
-        # Check if buffer filled (begin anomaly detection)
+        # 检查缓冲区是否已填满，填满后开始检测
         if self.line_count >= self.buffer_len:
-            # Use Cholesky decomposition to get Mahalanobis distance
+            # 使用 Cholesky 分解计算马氏距离
             delta = self.buffer[-self.line_offset - 1] - self.mean
             md = mahalanobis_cholesky(delta=delta,
                                       cov=self.cov,
                                       I_small=self.I_small)
 
-            # If specified, normalise current line md using the line mean and standard dev
+            # 启用标准化时，使用本行马氏距离的均值和标准差对其标准化
             if self.normalise_md:
                 md = (md - md.mean()) / md.std()
             return md
 
-        # Returns None if buffer not filled yet
+        # 缓冲区尚未填满时返回 None
         else:
             return None
 
-    # Reset detector
+    # 重置检测器
     def reset(self):
         self.cov = None
         self.mean = None
@@ -129,21 +129,21 @@ class ERXwAblation(Detector):
 
 
 def mahalanobis_cholesky(delta, cov, I_small):
-    # Decompose covariance into lower triangle
+    # 对矩阵进行 Cholesky 分解，得到下三角因子
     L = np.linalg.cholesky(cov + I_small)
 
-    # Use forward substitution and norm to solve for Mahalanobis dist
+    # 通过前向代入求解三角方程，再取范数得到马氏距离
     Z = np.linalg.solve(L, delta.T)
     return np.linalg.norm(Z, axis=0)
 
 
 class ERX_R(Detector):
     """
-    A version of ERX that uses correlation instead of covariance when calculating Mahalanobis distance.
-    Implementation published in:
+    使用相关矩阵计算马氏距离的 ERX 变体。
+    实现发表于以下论文：
     Garske, Samuel and Evans, Bradley and Artlett, Christopher and Wong, KC, 2024.
     ERX - a Fast Real-Time Anomaly Detection Algorithm for Hyperspectral Line-Scanning
-    arXiv preprint arXiv:2408.14947
+    arXiv 预印本 arXiv:2408.14947
     """
     def __init__(self,
                  n_bands: int,
@@ -156,22 +156,22 @@ class ERX_R(Detector):
                  classifier=None,
                  classifier_kwargs: dict = None):
         """
-        :param n_bands: no. of hyperspectral bands/channels
-        :param n_pixels: no. of pixels per line
-        :param buffer_len: maximum no. of lines stored in rolling buffer
-        :param momentum: the weighting factor placed on the most recent line's mean/covariance
-                1 - momentum is the weighting placed on the previous mean/covariance
-        :param line_offset: no. of lines between current line and the line prediction is made for
-        e.g. line_offset = 1 will predict anomalies for the second last line captured
-        :param normalise_md: normalises mahalanobis distance across each line
-        :param threshold: Mahalanobis distance where values above are classified as anomalies
-        n.b. default is None which returns raw (or normalised) Mahalanobis distance
-        :param classifier: an object or function for classifying pixels as anomalies
-        from the Mahalanobis distance
-        :param classifier_kwargs: dictionary containing any key inputs for the classifier
+        :param n_bands: 高光谱波段数（通道数）。
+        :param n_pixels: 每条扫描线的像素数。
+        :param buffer_len: 滚动缓冲区最多可存放的扫描线数。
+        :param momentum: 当前输入行的相关矩阵在更新时所占的权重。
+                更新前的相关矩阵所占的权重为 1 - momentum。
+        :param line_offset: 当前输入行与输出结果所对应的扫描线之间的行数差。
+        例如 line_offset = 1 时，输出最近采集的倒数第二行的结果。
+        :param normalise_md: 是否按行标准化马氏距离。
+        :param threshold: 预留的异常阈值参数，当前检测流程未使用。
+        未指定分类器时，返回原始或标准化后的马氏距离。
+        :param classifier: 根据马氏距离判定像素是否异常的
+        分类器对象或函数。
+        :param classifier_kwargs: 传给分类器的关键字参数字典。
         """
 
-        # Store inputs as attributes
+        # 将输入参数保存为实例属性
         self.n_bands = n_bands
         self.n_pixels = n_pixels
         self.momentum = momentum
@@ -182,52 +182,52 @@ class ERX_R(Detector):
         self.normalise_md = normalise_md
         self.classifier_kwargs = classifier_kwargs
 
-        # Create buffer
+        # 创建缓冲区
         self.buffer = deque(maxlen=buffer_len)
 
-        # Instantiate online tracking variables
+        # 初始化随输入更新的状态变量
         self.corr = None
         self.line_count = 0
         self.zero_mean = np.zeros((1, n_bands))
         self.I_mini = np.identity(n_bands) * 1e-5
 
-    # Purpose of forward is to take line input and output AD result
+    # forward 接收一条扫描线并输出异常检测结果
     def forward(self, x):
         """
-        :param x: line of hyperspectral pixels with shape (n_pixels, n_bands)
-        :return: anomaly predictions or raw detector outputs with shape (n_pixels, )
+        :param x: 一条高光谱扫描线，形状为 (n_pixels, n_bands)。
+        :return: 形状为 (n_pixels,) 的异常检测输出，预热时返回 None。
         """
-        # Append line to buffer
+        # 将当前扫描线加入缓冲区
         self.line_count += 1
         self.buffer.append(x)
 
-        # Get correlation of current line
+        # 计算当前行的相关矩阵
         line_corr = (x.T @ x) / self.n_pixels
 
-        # Update running statistics
+        # 更新背景统计量
         if self.line_count == 1:
-            # Initial stats approximated by first line
+            # 用首行估计初始统计量
             self.corr = line_corr
         else:
-            # Exponential moving stats
+            # 指数移动更新统计量
             self.corr -= (self.corr - line_corr) * self.momentum
 
-        # Get inverse of correlation matrix for md calcs
+        # 求相关矩阵的逆，用于计算马氏距离
         inv_corr = np.linalg.inv(self.corr)
 
-        # Check if buffer filled
+        # 检查缓冲区是否已填满
         if self.line_count >= self.buffer_len:
-            # Get mahalanobis distance
+            # 计算马氏距离
             md = distance.cdist(self.buffer[-self.line_offset - 1],
                                 self.zero_mean,
                                 metric='mahalanobis',
                                 VI=inv_corr).flatten()
 
-            # If specified, normalise current line md using the line mean and standard dev
+            # 启用标准化时，使用本行马氏距离的均值和标准差对其标准化
             if self.normalise_md:
                 md = (md - md.mean()) / md.std()
 
-            # Use classifier and return anomaly predictions
+            # 使用分类器并返回异常预测结果
             if self.classifier:
                 if self.classifier_kwargs:
                     y_pred = self.classifier(md, **self.classifier_kwargs)
@@ -235,20 +235,20 @@ class ERX_R(Detector):
                     y_pred = self.classifier(md)
                 return y_pred
 
-            # # Use threshold and return anomaly predictions
+            # # 根据阈值返回异常预测结果
             # elif self.threshold:
             #     y_pred = np.where(md > self.threshold, 1, 0)
             #     return y_pred
 
-            # Otherwise, just return the Mahalanobis distance (raw or normalised)
+            # 其余情况下返回马氏距离（原始值或标准化后的值）
             else:
                 return md
 
-            # Returns None if buffer not filled yet
+            # 缓冲区尚未填满时返回 None
         else:
             return None
 
-    # Reset detector
+    # 重置检测器
     def reset(self):
         self.corr = None
         self.line_count = 0

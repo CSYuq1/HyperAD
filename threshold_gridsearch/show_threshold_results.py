@@ -10,45 +10,39 @@ from sklearn.metrics import accuracy_score, recall_score, precision_score, \
 
 def visualise_results(config: dict):
     """
-    :param: x_axis: name of the dataset parameter being used (n_bands, n_pixels or n_lines)
+    :param config: 阈值列表、标注文件路径等实验配置。
     :return:
     """
-    # Load anomaly ground truth
+    # 加载异常标注
     mask_dir = config["MASK_DIR"]
 
-    # Load mask (check if reversed or not)
+    # 根据配置加载标注掩膜，必要时沿扫描方向翻转
     if config["REVERSE"] is False:
         hsi_mask = np.load(f"../{mask_dir}")
     else:
         hsi_mask = np.flip(np.load(f"../{mask_dir}"), axis=1)
     y_true = hsi_mask.flatten()
 
-    # Loop through all model result files
+    # 遍历各算法的结果文件
     for filename in glob("results/threshold_results_*.pkl"):
         with open(filename, 'rb') as f:
             results_dict = pickle.load(f)
 
-        # Get detection results array
-        detection_results = results_dict[f"md_maps"]
-
-        # Flatten prediction mask for metric calculations
-        md = np.nan_to_num(detection_results.flatten())
-
-        # Extract model name from results filename
+        # 从结果文件名提取算法名称
         model_name = filename.split("results_")[1].split(".")[0]
 
-        # Create dataframe for all threshold results
+        # 准备用于汇总各阈值结果的 DataFrame
         metrics_df = None
         print(f"Calculating {model_name} threshold results...")
         for threshold in tqdm(config["THRESHOLD_LIST"]):
-            # Empty dict for storing current metrics
+            # 创建空字典，用于保存当前阈值下的指标
             metrics_dict = {}
 
-            # Skip the following metrics calculations if specified (useful for only generating heatmaps)
-            if config["SKIP_METRICS"]:
+            # 按配置跳过后续指标计算，比如只需要生成热力图时
+            if config.get("SKIP_METRICS", False):
                 continue
 
-            # Loop through all detection maps and calculate metrics
+            # 遍历异常分数图并计算评价指标
             tpr_list, fpr_list, auc_list = [], [], []
             f1_list, precision_list, recall_list = [], [], []
             tp_list, fp_list, tn_list, fn_list = [], [], [], []
@@ -56,7 +50,7 @@ def visualise_results(config: dict):
             for md_map in results_dict["md_maps"]:
                 md = np.nan_to_num(md_map).flatten()
 
-                # Get binary predictions and compute classification metrics
+                # 根据阈值生成二值预测并计算分类指标
                 y_pred = np.where(md > threshold, 1, 0)
                 f1_list.append(f1_score(y_true, y_pred))
                 precision_list.append(precision_score(y_true, y_pred))
@@ -69,7 +63,7 @@ def visualise_results(config: dict):
                 fn_list.append(int(fn))
                 tp_list.append(int(tp))
 
-            # Get binary predictions and compute classification metrics
+            # 根据阈值生成二值预测并计算分类指标
             metrics_dict["f1_score"] = np.mean(f1_list)
             metrics_dict["recall"] = np.mean(recall_list)
             metrics_dict["precision"] = np.mean(precision_list)
@@ -80,30 +74,30 @@ def visualise_results(config: dict):
             metrics_dict["false_negative"] = int(np.mean(fn_list))
             metrics_dict["true_positive"] = int(np.mean(tp_list))
 
-            # Create dataframe for first results dictionary loaded
+            # 用第一组结果初始化 DataFrame
             if metrics_df is None:
                 metrics_df = pd.DataFrame.from_dict(metrics_dict,
                                                     orient="index",
                                                     columns=[threshold])
-            # Add new column for each result dictionary after the first
+            # 从第二组结果开始，每组添加一列
             else:
                 metrics_df[threshold] = metrics_dict
 
-        # Transpose dataframe so that models are now rows
+        # 转置 DataFrame，使每行对应一个候选阈值
         results_df = metrics_df.T
         results_df.index.name = "Threshold"
 
-        # Write compiled tabulated results to csv
+        # 将汇总表写入 CSV 文件
         results_df.round(3).to_csv(f"results/formatted_results_{model_name}.csv")
     return None
 
 
 def main():
-    # Import test configuration file from local directory
+    # 从当前目录读取实验配置
     with open("config_threshold.yaml", "r") as config_file:
         config = yaml.safe_load(config_file)
 
-    # Visualise numerical results and save figure
+    # 绘制数值结果并保存图形
     visualise_results(config=config)
     return None
 
