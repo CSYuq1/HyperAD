@@ -143,6 +143,44 @@ uv run --project .. --locked python run_speed_test.py
 uv run --project .. --locked python show_speed_results.py
 ```
 
+Speed runs are saved under `test_speed/results/YYYY-MM-DD/HHMMSS.microseconds/`
+with a configuration snapshot and run metadata. The plotting command reads the
+latest completed run by default. Use `show_speed_results.py --run results/<date>/<run-id>`
+to plot a specific run. Its CSV and PNG are saved with that run.
+
+Matching RX Baseline timings are reused automatically when there are enough
+saved repetitions. The runner checks the input dimensions and generation
+settings, RX Baseline settings, implementation, and runtime environment.
+Registered legacy results are retained as historical references with an
+unrecorded seed and runtime environment. Reused timings identify their original
+result file. Run `run_speed_test.py --refresh-rx-baseline` when you need a fresh
+measurement of the baseline.
+
+New speed runs also save each scored line's `forward()` time. To measure
+software replay latency at a fixed input rate, add `--line-rate 500` for 500
+lines per second. Use `--config PATH` to select a smaller configuration for
+short runs. Each simulated line has a scheduled arrival time. The schedule
+continues independently of the detector, so a detector that falls behind
+accumulates waiting time.
+
+`show_speed_results.py` writes `latency_results.csv` with P50, P95, P99 and the
+sample count for each model and input size. The measurements are in milliseconds.
+
+- `forward` measures the detector call for inputs that produced scores.
+- `start_lag` measures the time from the current input's scheduled arrival
+  until the replay starts reading it, including scheduler jitter.
+- `line_to_score` measures the time from the **scored line's** scheduled
+  arrival until its score is ready. It includes waiting, reading the input
+  and any lookahead in lines required by the detector's line offset.
+
+The last two metrics require a line rate. The latency summary pools scored
+samples across repetitions and excludes warm-up inputs that produced no
+score. The throughput report still uses the mean `forward()` time across
+all inputs. A reused result with only average timings has no latency
+percentiles. Fixed-rate replay uses baseline samples measured at that rate.
+These synthetic runs measure software time through score output. Measuring
+defect-to-alarm time requires a defect arrival timestamp and the alarm output.
+
 Run each experiment **from its own directory**: configuration and `results/` paths
 are relative to the working directory. With an activated pip environment, replace
 `uv run --project .. --locked python` with `python`. The default speed experiment

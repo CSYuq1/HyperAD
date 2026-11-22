@@ -1,23 +1,53 @@
-import yaml
+import argparse
+from pathlib import Path
 import pickle
 import numpy as np
 import pandas as pd
-from glob import glob
 import seaborn as sns
 from matplotlib import ticker
 import matplotlib.pyplot as plt
+import yaml
 
 
-def visualise_results(x_axis: str, drop_first_run: bool = False):
+def summarise_latency(result):
+    line_rate = result.get("line_rate_hz")
+    metrics = ["forward"]
+    if line_rate is not None:
+        metrics.extend(["start_lag", "line_to_score"])
+    for model in result["time"]:
+        repeats = result["latency"].get(model, [])
+        cached = result.get("rx_baseline_source") if model == "rx_baseline" else None
+        source = f"cached_{cached['kind']}" if cached else "measured"
+        for metric in metrics:
+            samples_ms = np.array([value for repeat in repeats for value in repeat[metric]]) * 1000
+            p50, p95, p99 = np.percentile(samples_ms, [50, 95, 99]) if samples_ms.size else (None, None, None)
+            yield {
+                **result["params"],
+                "model": model,
+                "line_rate_hz": line_rate,
+                "metric": metric,
+                "samples": samples_ms.size,
+                "p50_ms": p50,
+                "p95_ms": p95,
+                "p99_ms": p99,
+                "source": source,
+            }
+
+
+def visualise_results(x_axis: str, drop_first_run: bool = False, *, run_dir=Path("results")):
     """
     :param x_axis: 用作横轴的数据尺寸参数（n_bands、n_pixels 或 n_lines）。
     :return:
     """
+    run_dir = Path(run_dir)
     lps_df = None
     std_df = None
-    for filename in glob("results/results_*.pkl"):
-        with open(filename, 'rb') as f:
+    latency_rows = []
+    for filename in sorted(run_dir.glob("results_*.pkl")):
+        with filename.open("rb") as f:
             results_dict = pickle.load(f)
+            if "latency" in results_dict:
+                latency_rows.extend(summarise_latency(results_dict))
             x_value = results_dict["params"][x_axis]
             speed_results = {key: np.mean(1 / np.array(value)) for key, value in results_dict["time"].items()}
             std_results = {key: np.std(1 / np.array(value)) for key, value in results_dict["time"].items()}
@@ -35,7 +65,10 @@ def visualise_results(x_axis: str, drop_first_run: bool = False):
             lps_df[x_value] = speed_results
             std_df[x_value] = std_results
 
-    # 添加原点并对各列排序
+    if lps_df is None:
+        raise FileNotFoundError(f"No saved speed results in {run_dir}")
+
+    # 对各列排序
     lps_df = lps_df.reindex(sorted(lps_df.columns), axis=1)
     std_df = std_df.reindex(sorted(std_df.columns), axis=1)
     if drop_first_run:
@@ -43,7 +76,9 @@ def visualise_results(x_axis: str, drop_first_run: bool = False):
         std_df = std_df.iloc[:, 1:]
 
     # 保存结果
-    lps_df.to_csv("results/formatted_results.csv")
+    lps_df.to_csv(run_dir / "formatted_results.csv")
+    if latency_rows:
+        pd.DataFrame(latency_rows).to_csv(run_dir / "latency_results.csv", index=False)
 
     # 设置绘图参数
     if x_axis == "n_bands":
@@ -136,18 +171,29 @@ def visualise_results(x_axis: str, drop_first_run: bool = False):
     plt.tight_layout()
 
     # 显示图形
-    plt.savefig("results/speed_comparison")
+    fig.savefig(run_dir / "speed_comparison.png")
+    plt.close(fig)
     return None
 
 
 def main():
-    # 从当前目录读取实验配置
-    with open("config_speed.yaml", "r") as config_file:
-        config = yaml.safe_load(config_file)
+    parser = argparse.ArgumentParser(description="Plot a saved speed benchmark.")
+    parser.add_argument("--run", type=Path, help="Run directory. Defaults to the latest completed run.")
+    args = parser.parse_args()
 
-    # 绘制数值结果并保存图形
-    visualise_results(x_axis=config["TEST_DIMENSION"])
-    return None
+    results_root = Path("results")
+    run_dir = args.run
+    if run_dir is None:
+        completed = [marker.parent for marker in results_root.glob("????-??-??/*/COMPLETE")]
+        run_dir = max(completed, default=results_root)
+
+    config_path = run_dir / "config_speed.yaml"
+    if not config_path.is_file():
+        config_path = Path("config_speed.yaml")
+    with config_path.open("r", encoding="utf-8") as config_file:
+        config = yaml.safe_load(config_file)
+    visualise_results(x_axis=config["TEST_DIMENSION"], run_dir=run_dir)
+    print(f"Summary and plot saved in {run_dir}")
 
 
 if __name__ == '__main__':
