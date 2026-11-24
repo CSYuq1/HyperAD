@@ -1,8 +1,9 @@
+import argparse
+from pathlib import Path
 import yaml
 import pickle
 import numpy as np
 import pandas as pd
-from glob import glob
 from tqdm import tqdm
 import seaborn as sns
 import matplotlib.pyplot as plt
@@ -11,7 +12,7 @@ from sklearn.metrics import accuracy_score, recall_score, precision_score, \
     f1_score, roc_curve, roc_auc_score, confusion_matrix
 
 
-def visualise_results(config: dict):
+def visualise_results(config: dict, *, run_dir=Path("results")):
     """
     """
     # 加载异常标注
@@ -29,12 +30,12 @@ def visualise_results(config: dict):
     metrics_dict = {}
     metrics_df = None
     print("Aggregating model results...")
-    for filename in tqdm(glob("results/detection_results_*.pkl")):
+    for filename in tqdm(sorted(run_dir.glob("detection_results_*.pkl"))):
         with open(filename, 'rb') as f:
             results_dict = pickle.load(f)
 
         # 从结果文件名提取算法名称
-        model = filename.split("results_")[1].split(".")[0]
+        model = filename.stem.removeprefix("detection_results_")
 
         # 将每行处理耗时换算为每秒处理行数
         metrics_dict["avg_lps"] = np.mean(1 / np.array(results_dict["times"]))
@@ -45,12 +46,12 @@ def visualise_results(config: dict):
 
         # 保存预测掩膜
         threshold = config[model]["threshold"]
-        plt.imsave(f"results/detection_map_{model}.png",
+        plt.imsave(run_dir / f"detection_map_{model}.png",
                    np.where(detection_results > threshold, 1, 0),
                    format="png",
                    cmap="hot")
 
-        plt.imsave(f"results/md_map_{model}.png",
+        plt.imsave(run_dir / f"md_map_{model}.png",
                    detection_results,
                    format="png",
                    cmap="turbo")
@@ -157,12 +158,15 @@ def visualise_results(config: dict):
         else:
             metrics_df[model] = metrics_dict
 
+    if metrics_df is None:
+        return
+
     # 转置 DataFrame，使每行对应一个算法
     metrics_df = metrics_df.T
     metrics_df.index.name = "Model"
 
     # 将汇总表写入 CSV 文件
-    metrics_df.round(3).to_csv("results/formatted_results.csv")
+    metrics_df.round(3).to_csv(run_dir / "formatted_results.csv")
 
     # 绘制 ROC 曲线
     plt.figure(figsize=(10, 10))
@@ -224,7 +228,7 @@ def visualise_results(config: dict):
     downsampled_df = pd.DataFrame(downsampled_data)
 
     # 将转置后的降采样数据写入 CSV 文件
-    downsampled_df.to_csv('results/roc_results.csv', index=False)
+    downsampled_df.to_csv(run_dir / "roc_results.csv", index=False)
 
     # 绘制随机猜测对应的对角线
     plt.plot([0, 1], [0, 1], color='black', lw=3, linestyle='--', alpha=0.3)
@@ -241,11 +245,11 @@ def visualise_results(config: dict):
     plt.tight_layout()
 
     # 显示图形
-    plt.savefig("results/roc_curve.png")
+    plt.savefig(run_dir / "roc_curve.png")
     return None
 
 
-def visualise_boxplots(config: dict):
+def visualise_boxplots(config: dict, *, run_dir=Path("results")):
     """
         """
     # 加载异常标注
@@ -259,12 +263,12 @@ def visualise_boxplots(config: dict):
 
     # 遍历各算法的结果文件
     data = []
-    for i, filename in tqdm(enumerate(glob("results/detection_results_*.pkl"))):
+    for filename in tqdm(sorted(run_dir.glob("detection_results_*.pkl"))):
         with open(filename, 'rb') as f:
             results_dict = pickle.load(f)
 
         # 从结果文件名提取算法名称
-        model_name = filename.split("results_")[1].split(".")[0]
+        model_name = filename.stem.removeprefix("detection_results_")
         # 自定义图例中显示的算法名称
         if model_name == "erx":
             model_name = "ERX"
@@ -329,17 +333,29 @@ def visualise_boxplots(config: dict):
 
     # 显示图形
     plt.tight_layout()
-    plt.savefig("results/boxplots.png")
+    plt.savefig(run_dir / "boxplots.png")
 
 
 def main():
-    # 从当前目录读取实验配置
-    with open("config_detection.yaml", "r") as config_file:
+    parser = argparse.ArgumentParser(description="Plot one detection experiment run.")
+    parser.add_argument("--run-dir", type=Path, help="Results directory. Defaults to the latest completed run.")
+    args = parser.parse_args()
+    run_dir = args.run_dir
+    if run_dir is None:
+        completed = Path("results").glob("????-??-??/*/COMPLETE")
+        run_dir = max((marker.parent for marker in completed), default=Path("results"))
+    if not any(run_dir.glob("detection_results_*.pkl")):
+        parser.error(f"No detection result files in {run_dir}")
+    config_path = run_dir / "config_detection.yaml"
+    if not config_path.is_file():
+        config_path = Path("config_detection.yaml")
+    with config_path.open(encoding="utf-8") as config_file:
         config = yaml.safe_load(config_file)
 
     # 绘制数值结果并保存图形
-    visualise_results(config=config)
-    visualise_boxplots(config=config)
+    print(f"Results directory: {run_dir}")
+    visualise_results(config=config, run_dir=run_dir)
+    visualise_boxplots(config=config, run_dir=run_dir)
     return None
 
 

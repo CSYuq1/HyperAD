@@ -1,0 +1,69 @@
+{
+  "started_at": "2026-11-22T17:31:17.418502+08:00",
+  "command": [
+    "test_speed/run_speed_test.py",
+    "--config",
+    "test_speed/config_speed.yaml",
+    "--erx-only"
+  ],
+  "git": {
+    "commit": "5f26edb05d124c7d7fb055bad5a491bffd319f87",
+    "dirty": true
+  },
+  "baseline_key": {
+    "detector": {
+      "buffer_len": 99,
+      "line_offset": 49,
+      "normalise_md": false
+    },
+    "source_hashes": {
+      "rx_baseline.py": "6bf0686f7c1a3f5a25041ef44973186542521ff2027abccbda6fe70c6c9c2c09",
+      "simulation_core.py": "e147bc872d49211c133780e445dd5dc1b6d5ac47e607845e2452f747958ca8af"
+    },
+    "input": {
+      "generator": "RandomState.rand * 10000",
+      "seed": 0,
+      "dtype": "int64"
+    },
+    "environment": {
+      "host": "yuqi",
+      "architecture": "x86_64",
+      "python": "3.15.2",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "cpu_affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "blas": [
+        {
+          "prefix": "libscipy_openblas",
+          "version": "0.3.34.106.0",
+          "num_threads": 16,
+          "architecture": "SkylakeX"
+        },
+        {
+          "prefix": "libscipy_openblas",
+          "version": "0.3.31.dev",
+          "num_threads": 16,
+          "architecture": "SkylakeX"
+        }
+      ]
+    }
+  },
+  "line_rate_hz": null
+}

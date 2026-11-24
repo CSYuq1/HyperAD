@@ -196,6 +196,12 @@ uv run --project .. --locked python run_detection_test.py
 uv run --project .. --locked python show_detection_results.py
 ```
 
+Detection runs save all enabled detectors' results and a configuration snapshot
+under `test_detection/results/YYYY-MM-DD/HHMMSS.ffffff/`. The plotting script
+defaults to the latest completed run and writes its CSVs and plots into that
+run's directory. Use `show_detection_results.py --run-dir results/<date>/<time>`
+to select an earlier run.
+
 Please feel free to raise any issues with this guide or the code in general.
 
 ## Cite this Work <a name="citing"></a>

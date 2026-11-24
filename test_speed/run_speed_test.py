@@ -1,4 +1,5 @@
 import argparse
+import csv
 from datetime import datetime
 from hashlib import sha256
 import itertools
@@ -17,7 +18,17 @@ from threadpoolctl import threadpool_info
 from tqdm import tqdm
 import yaml
 from utils.simulation_core import Sampler, DetectionSimulator
-from detectors import rx_baseline, rt_ck_rxd, rx_bil, cdlss_ad, lbl_ad, erx
+from detectors import rx_baseline, rt_ck_rxd, rx_bil, cdlss_ad, lbl_ad
+from detectors.erx_profiled import ProfiledERX
+
+
+ERX_CSV_FIELDS = (
+    "repeat", "line_index", "has_score", "forward_ns",
+    "projection_validation_ns", "projection_matmul_ns", "line_mean_ns",
+    "line_covariance_ns", "background_update_ns",
+    "center_ns", "cholesky_ns", "solve_ns", "distance_norm_ns", "normalization_ns",
+    "unattributed_ns",
+)
 
 
 def baseline_settings(config: dict):
@@ -109,7 +120,7 @@ def find_cached_baseline(runs, filename, params, repeats):
     return None, [], None
 
 
-def measure_lines(sampler, detector, line_rate=None):
+def measure_lines(sampler, detector, line_rate=None, *, erx_rows=None):
     """测量单次扫描回放的平均服务时间和有输出的逐行延迟。"""
     sampler.reset()
     detector.reset()
@@ -131,11 +142,24 @@ def measure_lines(sampler, detector, line_rate=None):
             service_start = perf_counter()
 
         line = sampler.get_sample()
+        if erx_rows is not None:
+            stage_times = {}
         forward_start = perf_counter()
-        score = detector.forward(line)
+        if erx_rows is None:
+            score = detector.forward(line)
+        else:
+            score = detector.forward_profiled(line, stage_times=stage_times)
         finished = perf_counter()
         forward_seconds = finished - forward_start
         service_total += forward_seconds
+
+        if erx_rows is not None:
+            forward_ns = round(forward_seconds * 1e9)
+            erx_rows.append({
+                "line_index": index, "has_score": int(score is not None),
+                "forward_ns": forward_ns, **stage_times,
+                "unattributed_ns": forward_ns - sum(stage_times.values()),
+            })
 
         if score is not None:
             latency["forward"].append(forward_seconds)
@@ -228,12 +252,14 @@ def get_speed_results(config: dict, *, results_root=Path("results"), refresh_rx_
 
         # 配置 ERX 检测器
         if config["erx"]["include"]:
-            erx_detector = erx.ERX(n_bands=n_bands,
-                                   n_pixels=n_pixels,
-                                   buffer_len=config["erx"]["buffer_len"],
-                                   n_projdims=config["erx"]["projected_dimensions"],
-                                   momentum=config["erx"]["momentum"],
-                                   normalise_md=config["erx"]["normalise_md"])
+            erx_detector = ProfiledERX(
+                n_bands=n_bands,
+                n_pixels=n_pixels,
+                buffer_len=config["erx"]["buffer_len"],
+                n_projdims=config["erx"]["projected_dimensions"],
+                momentum=config["erx"]["momentum"],
+                normalise_md=config["erx"]["normalise_md"],
+            )
             detector_dict["erx"] = erx_detector
 
         if detector_dict:
@@ -248,11 +274,29 @@ def get_speed_results(config: dict, *, results_root=Path("results"), refresh_rx_
         for model_name, detector in detector_dict.items():
             processing_time_list = []
             latency_repeats = []
+            erx_repeats = [] if model_name == "erx" else None
             print(f"Evaluating {model_name}...")
             for _ in range(n_repeats):
-                seconds_per_line, latency = measure_lines(line_sampler, detector, line_rate)
+                if erx_repeats is None:
+                    seconds_per_line, latency = measure_lines(line_sampler, detector, line_rate)
+                else:
+                    rows = []
+                    seconds_per_line, latency = measure_lines(
+                        line_sampler, detector, line_rate, erx_rows=rows
+                    )
+                    erx_repeats.append(rows)
                 processing_time_list.append(seconds_per_line)
                 latency_repeats.append(latency)
+
+            if erx_repeats is not None:
+                csv_path = run_dir / f"erx_stages_{n_pixels}pixels_{n_lines}lines_{n_bands}bands.csv"
+                pending_csv = csv_path.with_suffix(".csv.tmp")
+                with pending_csv.open("w", newline="", encoding="utf-8") as file:
+                    writer = csv.DictWriter(file, fieldnames=ERX_CSV_FIELDS)
+                    writer.writeheader()
+                    for repeat, rows in enumerate(erx_repeats):
+                        writer.writerows({"repeat": repeat, **row} for row in rows)
+                pending_csv.replace(csv_path)
 
             speed_dict[model_name] = processing_time_list
             latency_dict[model_name] = latency_repeats
@@ -276,10 +320,15 @@ def main():
     parser.add_argument("--config", type=Path, default=Path("config_speed.yaml"), help="Benchmark configuration.")
     parser.add_argument("--refresh-rx-baseline", action="store_true", help="Measure RX Baseline again.")
     parser.add_argument("--line-rate", type=float, help="Replay inputs at this line rate in Hz.")
+    parser.add_argument("--erx-only", action="store_true", help="Run only ERX with the configured dimensions.")
     args = parser.parse_args()
 
     with args.config.open("r", encoding="utf-8") as config_file:
         config = yaml.safe_load(config_file)
+
+    if args.erx_only:
+        for name in ("rx_baseline", "rt_ck_rxd", "rx_bil", "cdlss_ad", "lbl_ad", "erx"):
+            config[name]["include"] = name == "erx"
 
     get_speed_results(config, refresh_rx_baseline=args.refresh_rx_baseline, line_rate=args.line_rate)
 

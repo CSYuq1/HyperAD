@@ -18,7 +18,7 @@ erx:
   projected_dimensions: 5
   momentum: 0.1
   line_offset: 0
-  normalise_md: False
+  normalise_md: True  # 测量包含分数标准化的完整打分路径
   threshold: null
 
 rx_baseline:

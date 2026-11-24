@@ -1,0 +1,58 @@
+TEST_DIMENSION: n_bands
+N_PIXELS:
+- 500
+N_LINES:
+- 3000
+N_BANDS:
+- 10
+- 20
+- 30
+- 40
+- 50
+- 60
+- 70
+- 80
+- 90
+- 95
+- 100
+- 125
+- 150
+- 200
+N_REPEATS: 5
+RANDOM_SEED: 0
+erx:
+  include: true
+  buffer_len: 99
+  projected_dimensions: 5
+  momentum: 0.1
+  line_offset: 0
+  normalise_md: false
+  threshold: null
+rx_baseline:
+  include: false
+  buffer_len: 99
+  normalise_md: false
+  threshold: null
+lbl_ad:
+  include: false
+  buffer_len: 99
+  pca_dims: 3
+  normalise_md: false
+  threshold: null
+  auto_threshold: false
+rt_ck_rxd:
+  include: false
+  buffer_len: 99
+  normalise_md: false
+  threshold: null
+rx_bil:
+  include: false
+  buffer_len: 99
+  pixel_dropout: 0.5
+  normalise_md: false
+  threshold: null
+cdlss_ad:
+  include: false
+  buffer_len: 99
+  normalise_md: false
+  threshold: null

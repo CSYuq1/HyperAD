@@ -1,4 +1,8 @@
-import os
+from datetime import datetime
+import json
+from pathlib import Path
+import subprocess
+import sys
 import yaml
 import pickle
 import numpy as np
@@ -7,12 +11,12 @@ from utils.simulation_core import Sampler, DetectionSimulator
 from detectors import rx_baseline, rt_ck_rxd, rx_bil, cdlss_ad, lbl_ad, erx
 
 
-#
-def get_accuracy_results(config: dict):
+def get_accuracy_results(config: dict, *, results_root=Path("results")):
     """
     :param config: 实验配置字典。
-    :return:
+    :return: 本次实验的结果目录。
     """
+    started_at = datetime.now().astimezone()
     # 从文件加载高光谱图像
     hsi_dir = config["HSI_DIR"]
     hsi_array = np.load(f"../{hsi_dir}")
@@ -71,8 +75,33 @@ def get_accuracy_results(config: dict):
                                normalise_md=config["erx"]["normalise_md"])
         detector_dict["erx"] = erx_detector
 
+    run_dir = Path(results_root) / started_at.strftime("%Y-%m-%d/%H%M%S.%f")
+    run_dir.mkdir(parents=True)
+    (run_dir / "config_detection.yaml").write_text(
+        yaml.safe_dump(config, sort_keys=False), encoding="utf-8"
+    )
+    repo_dir = Path(__file__).resolve().parents[1]
+    git = {}
+    for key, args in (("commit", ["rev-parse", "HEAD"]), ("dirty", ["status", "--porcelain"])):
+        try:
+            value = subprocess.check_output(
+                ["git", *args], cwd=repo_dir, text=True, stderr=subprocess.DEVNULL
+            ).strip()
+            git[key] = bool(value) if key == "dirty" else value
+        except (OSError, subprocess.CalledProcessError):
+            git[key] = None
+    metadata = {
+        "run_id": f"{run_dir.parent.name}/{run_dir.name}",
+        "started_at": started_at.isoformat(),
+        "command": sys.argv,
+        "git": git,
+        "random_seed": None,
+        "detectors": list(detector_dict),
+    }
+    (run_dir / "run.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    print(f"Results directory: {run_dir}")
+
     # 依次评估各检测器
-    results_dict = {}
     for name, detector in tqdm(detector_dict.items(), disable=True):
         # 打印当前正在评估的检测器
         print(f"{name} being evaluated.")
@@ -92,18 +121,17 @@ def get_accuracy_results(config: dict):
             detection_results_list.append(md_map)
 
         # 保存当前检测器的处理耗时和马氏距离图
-        results_dict["times"] = processing_time_list
-        results_dict["md_maps"] = detection_results_list
-
-        # 保存检测结果
-        # 如果结果目录不存在，则创建它
-        if os.path.exists("results") is False:
-            os.makedirs("results")
+        results_dict = {"times": processing_time_list, "md_maps": detection_results_list}
 
         # 每完成一个算法就保存结果，避免后续出错时丢失已完成的数据
-        filename = f"results/detection_results_{name}"
-        with open(fr"{filename}.pkl", 'wb') as f:
+        result_path = run_dir / f"detection_results_{name}.pkl"
+        pending = result_path.with_suffix(".pkl.tmp")
+        with pending.open("wb") as f:
             pickle.dump(results_dict, f)
+        pending.replace(result_path)
+
+    (run_dir / "COMPLETE").touch()
+    return run_dir
 
 
 def main():
