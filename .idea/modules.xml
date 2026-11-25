@@ -2,6 +2,7 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
+      <module fileurl="file://$PROJECT_DIR$/.idea/HyperAD.iml" filepath="$PROJECT_DIR$/.idea/HyperAD.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/hyperad.iml" filepath="$PROJECT_DIR$/.idea/hyperad.iml" />
     </modules>
   </component>

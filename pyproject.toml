@@ -22,4 +22,8 @@ requires = ["setuptools>=80"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["detectors*", "utils*"]
+where = ["python"]
+include = ["detectors", "utils", "test_detection", "test_momentum", "test_projection", "test_speed", "threshold_gridsearch"]
+
+[tool.setuptools.package-data]
+"*" = ["*.yaml"]

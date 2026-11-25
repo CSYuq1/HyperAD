@@ -1,10 +1,9 @@
 # 忽略所有数据集及实验结果
 data/
-test_speed/results/
-test_momentum/results/
-test_detection/results/
-/test_projection/results/
-threshold_gridsearch/results/
+/python/*/results/
+/results/
+/cmake-build-*/
+/CMakeUserPresets.json
 /cffn_classifier/
 .idea/
 

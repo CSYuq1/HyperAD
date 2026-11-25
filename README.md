@@ -10,6 +10,69 @@ algorithm (ERX) for this task (open access article available in IEEE TGRS [here]
 and the bottom shows ERX's detection heatmap (Garske et al. 2024).</em></p>
 </div>
 
+## Repository layout
+
+```text
+cpp/           C++ targets and benchmarks
+python/        Python detectors, experiments, examples, and tests
+data/          Shared local datasets
+research/      Research notes and experiment design
+images/        Figures used by this README
+results/       Local experiment and benchmark results
+build/         Local CMake build output
+```
+
+C++ directory and dependency rules are in [AGENTS.md](AGENTS.md).
+
+CMake FetchContent tracks Eigen's upstream `master` branch in the build directory.
+Reconfigure to check for upstream changes. For an offline build, pass
+`-DFETCHCONTENT_SOURCE_DIR_EIGEN=/path/to/eigen` with an existing Eigen checkout.
+In CLion, reload CMake, select **All Tests** (CTest) and click Run.
+The ERX test uses the project Python environment and the RX test runs directly in C++.
+For a command-line build:
+
+```bash
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+The synchronous ERX implementation is in `cpp/src/erx/eigen_erx_detector.cpp`.
+Use `hyperad::Erx<>` from `hyperad/erx/eigen_erx_detector.hpp` with one input and one score
+buffer per line. `Erx<D>` checks the configured dimension and uses the same
+Eigen kernels. The handwritten runtime and fixed-dimension detectors live in
+`cpp/src/benchmarks/erx/` and are linked into the `hyperad_tests` executable. CMake generates its test driver.
+
+To compare all three implementations with shared projection weights and
+pixel scores from the Python reference, run:
+
+```bash
+mkdir -p results/erx
+.venv/bin/python python/test_speed/verify_cpp_erx.py --compare --dims 1 5 37 --repeats 3 > results/erx/compare.csv
+```
+
+For a CLion build, pass `--binary <profile-build-dir>/hyperad_tests`.
+Use `--beach` to include the first 256 lines of the local Beach dataset.
+The CSV reports speedup as handwritten runtime mean latency divided by the
+selected implementation's mean latency on scored lines.
+
+The scoring library exposes its API in `cpp/include/hyperad/rx/rx_threshold_scorer.hpp`
+and implements the kernels in `cpp/src/rx/rx_threshold_scorer.cpp`. The benchmark entry
+point, synthetic scan generator, validation and timing are separate files in
+`cpp/src/benchmarks/rx/`. CMake requires ISO C++26.
+
+The benchmark defaults to 108 bands and 640 pixels per line. Pass dimensions to change the synthetic input shape without rebuilding:
+
+```bash
+./build/hyperad_tests rx_early_exit_benchmark 13 31
+```
+
+When using the library, construct `hyperad::rx::Scorer` with the input
+band count. Pass a row-major Cholesky factor, a pixel-major scan line,
+and one output byte per pixel. Line width can change between calls.
+Use a new scorer when the band count changes so its scratch buffers fit
+the new factor.
+
 ## Contents
 1. [Introduction](#introduction)
 2. [Quickstart](#quickstart)
@@ -64,7 +127,7 @@ workflow. In an IDE, select `.venv/bin/python` as the project interpreter.
 2. Run the quickstart example, which uses generated data:
 
 ```bash
-uv run --locked python 0_quickstart_example.py
+uv run --locked python python/0_quickstart_example.py
 ```
 
 3. A real-time example script is also available to visualise how ERX could run in practice.
@@ -72,14 +135,14 @@ To run this script use the code below. Note that by default a generated dataset 
 to one of the other datasets can also be used (or a custom np.array dataset with shape n_pixels, n_lines, 
 n_bands):
 ```bash
-uv run --locked python 1_real_time_example.py
+uv run --locked python python/1_real_time_example.py
 ```
 
 The visual examples require an interactive Matplotlib backend (for example Tk on
 the desktop). For a headless environment, run the synthetic compatibility checks:
 
 ```bash
-uv run --locked python -m unittest discover -s tests -v
+uv run --locked python -m unittest discover -s python/tests -v
 ```
 
 These checks cover all detector classes, Numba compilation, numerical agreement of
@@ -121,10 +184,10 @@ to each detection algorithm. The simulation consists of two objects:
  - A sampler, which is used to store a hyperspectral image dataset and feed it line-by-line to the detector
  - A detector, which is the anomaly detection algorithm that processes each line.
 
-The simulator and it's classes are contained in /utils/simulation_core.py, 
-and the detection algorithms are in /detectors.
+The simulator is in `python/utils/simulation_core.py` and the detection
+algorithms are in `python/detectors/`.
 
-Five experiments are contained in their own folders:
+Five experiments are contained in their own folders under `python/`:
  1) test_speed - Tests the speed of the algorithms over increasing band/channel numbers.
  2) test_detection - Gets AUC of the algorithms for a given dataset.
  3) test_projection - An ablation study of sparse random projection.
@@ -135,15 +198,15 @@ ERX is evaluated for different momentum values, and when the component is remove
 You can run the speed test right away as it uses generated data. First navigate to the speed test
 directory:
 ```
-cd test_speed
+cd python/test_speed
 ```
 Then run the test and visualise the results:
 ```bash
-uv run --project .. --locked python run_speed_test.py
-uv run --project .. --locked python show_speed_results.py
+uv run --project ../.. --locked python run_speed_test.py
+uv run --project ../.. --locked python show_speed_results.py
 ```
 
-Speed runs are saved under `test_speed/results/YYYY-MM-DD/HHMMSS.microseconds/`
+Speed runs are saved under `python/test_speed/results/YYYY-MM-DD/HHMMSS.microseconds/`
 with a configuration snapshot and run metadata. The plotting command reads the
 latest completed run by default. Use `show_speed_results.py --run results/<date>/<run-id>`
 to plot a specific run. Its CSV and PNG are saved with that run.
@@ -183,7 +246,7 @@ defect-to-alarm time requires a defect arrival timestamp and the alarm output.
 
 Run each experiment **from its own directory**: configuration and `results/` paths
 are relative to the working directory. With an activated pip environment, replace
-`uv run --project .. --locked python` with `python`. The default speed experiment
+`uv run --project ../.. --locked python` with `python`. The default speed experiment
 is a full comparison and may take substantial time and memory.
 
 For the other experiments download the datasets from [here](https://zenodo.org/doi/10.5281/zenodo.13370799)
@@ -191,16 +254,43 @@ and put them in the repository's `data/` folder. Update the experiment YAML file
 `HSI_DIR` and `MASK_DIR` relative to the repository root. For example:
 
 ```bash
-cd test_detection
-uv run --project .. --locked python run_detection_test.py
-uv run --project .. --locked python show_detection_results.py
+cd python/test_detection
+uv run --project ../.. --locked python run_detection_test.py
+uv run --project ../.. --locked python show_detection_results.py
 ```
 
 Detection runs save all enabled detectors' results and a configuration snapshot
-under `test_detection/results/YYYY-MM-DD/HHMMSS.ffffff/`. The plotting script
+under `python/test_detection/results/YYYY-MM-DD/HHMMSS.ffffff/`. The plotting script
 defaults to the latest completed run and writes its CSVs and plots into that
 run's directory. Use `show_detection_results.py --run-dir results/<date>/<time>`
 to select an earlier run.
+
+To measure the effect of ERX projection dimensions on both accuracy and latency,
+run this command from the repository root:
+
+```bash
+uv run --locked python -m test_projection.run_erx_projection_ablation
+```
+
+The experiment replays Beach, Synthetic, and SNP with the same ERX settings
+within each scene. It tests every integer projection dimension from 108 down
+to 5, within each scene's input band count. A separate full-band control
+bypasses projection. Projected modes use three fixed seeds by default.
+Each scene starts with a fresh background and uses the same evaluation region
+for every mode. Use `--datasets beach` to run only Beach or `--seeds 0` for a
+single-seed sweep.
+
+Results are written to `python/test_projection/results/erx_ablation/<date>/<time>/`.
+`metrics.csv` is the only CSV. It reports ROC-AUC, average precision, recall
+at an empirical FPR at most 1%, and mean, P95 and P99 latency per replay.
+Latency covers sampling, ERX scoring and score storage on scored lines.
+Configure scenes in `python/test_projection/erx_projection_datasets.yaml` or pass
+`--dataset-config PATH` to select a separate manifest. Paths in the manifest
+are relative to its location. Use cube axes `(pixels, lines, bands)` and an
+aligned binary mask. The ABU and HAD100 entries are templates to enable after
+adding the corresponding NPY files. For short scenes, set `warmup_lines` and
+check that anomalies remain in the scored region. The default is 98 warmup
+lines. Use `--scene NAME CUBE.npy MASK.npy` to run a scene directly.
 
 Please feel free to raise any issues with this guide or the code in general.
 

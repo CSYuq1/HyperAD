@@ -1,0 +1,35 @@
+# Paths are relative to this manifest. Each entry represents one labeled scene.
+datasets:
+  beach:
+    cube: ../../data/beach_dataset/beach_hsi.npy
+    mask: ../../data/beach_dataset/beach_mask.npy
+  synthetic:
+    cube: ../../data/synthetic_dataset/synthetic_hsi.npy
+    mask: ../../data/synthetic_dataset/synthetic_mask.npy
+  snp:
+    cube: ../../data/snp_dataset/snp_msi_float32.npy
+    mask: ../../data/snp_dataset/snp_mask.npy
+
+  # External scenes. Point these at converted NPY files before enabling them.
+  # Source: https://xudongkang.weebly.com/data-sets.html
+  abu_airport_1:
+    enabled: false
+    cube: ../../data/abu/airport_1_cube.npy
+    mask: ../../data/abu/airport_1_mask.npy
+    warmup_lines: 10
+  abu_beach_1:
+    enabled: false
+    cube: ../../data/abu/beach_1_cube.npy
+    mask: ../../data/abu/beach_1_mask.npy
+    warmup_lines: 10
+  abu_urban_1:
+    enabled: false
+    cube: ../../data/abu/urban_1_cube.npy
+    mask: ../../data/abu/urban_1_mask.npy
+    warmup_lines: 10
+  # Source: https://arxiv.org/abs/2303.18001
+  had100_scene_001:
+    enabled: false
+    cube: ../../data/had100/scene_001_cube.npy
+    mask: ../../data/had100/scene_001_mask.npy
+    warmup_lines: 10
