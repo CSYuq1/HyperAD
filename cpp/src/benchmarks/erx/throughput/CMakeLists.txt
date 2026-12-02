@@ -1,0 +1,46 @@
+add_custom_target(erx_throughput_all)
+set(driver "${CMAKE_CURRENT_BINARY_DIR}/throughput_driver.cpp")
+file(GENERATE OUTPUT "${driver}" CONTENT
+"int erx_throughput(int, char**);
+int main(int argc, char** argv) { return erx_throughput(argc, argv); }
+")
+
+function(add_erx_throughput backend dimension lto native)
+    set(label d${dimension})
+    if(dimension STREQUAL "full")
+        set(label full)
+        set(dimension 0)
+    endif()
+    set(target erx_${backend}_${label}_lto_${lto}_native_${native})
+    add_executable(${target} EXCLUDE_FROM_ALL "${driver}" erx_throughput.cpp)
+    target_compile_definitions(${target} PRIVATE ERX_DIMENSION=${dimension}
+        ERX_TEST_PYTHON="${TEST_PYTHON}"
+        ERX_RUNNER="${PROJECT_SOURCE_DIR}/python/test_speed/run_erx_throughput.py")
+    if(backend STREQUAL "eigen")
+        target_include_directories(${target} SYSTEM PRIVATE "${eigen_SOURCE_DIR}")
+        target_compile_definitions(${target} PRIVATE ERX_USE_EIGEN)
+        if(dimension EQUAL 0)
+            target_sources(${target} PRIVATE ../../../erx/eigen_erx_detector.cpp)
+        endif()
+    elseif(dimension EQUAL 0)
+        target_sources(${target} PRIVATE ../runtime_erx_baseline.cpp)
+    elseif(dimension EQUAL 5)
+        target_sources(${target} PRIVATE ../fixed_erx_baseline.cpp)
+    endif()
+    if(native)
+        target_compile_options(${target} PRIVATE -march=native)
+    endif()
+    set_target_properties(${target} PROPERTIES INTERPROCEDURAL_OPTIMIZATION ${lto}
+        RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/throughput")
+    add_dependencies(erx_throughput_all ${target})
+endfunction()
+
+foreach(backend IN ITEMS eigen manual)
+    foreach(dimension IN ITEMS 5 10 20 30 40 60 80 full)
+        foreach(lto IN ITEMS off on)
+            foreach(native IN ITEMS off on)
+                add_erx_throughput(${backend} ${dimension} ${lto} ${native})
+            endforeach()
+        endforeach()
+    endforeach()
+endforeach()

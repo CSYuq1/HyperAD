@@ -24,8 +24,10 @@ build/         Local CMake build output
 
 C++ directory and dependency rules are in [AGENTS.md](AGENTS.md).
 
-CMake FetchContent tracks Eigen's upstream `master` branch in the build directory.
-Reconfigure to check for upstream changes. For an offline build, pass
+CMake FetchContent initially clones Eigen's upstream `master` branch into the build directory.
+Reloading a configured CLion profile reuses its checkout. To refresh the branch explicitly,
+fetch `origin` in that checkout, check out the desired upstream revision, and rebuild.
+For a first build without network access, pass
 `-DFETCHCONTENT_SOURCE_DIR_EIGEN=/path/to/eigen` with an existing Eigen checkout.
 In CLion, reload CMake, select **All Tests** (CTest) and click Run.
 The ERX test uses the project Python environment and the RX test runs directly in C++.
@@ -43,6 +45,8 @@ buffer per line. `Erx<D>` checks the configured dimension and uses the same
 Eigen kernels. The handwritten runtime and fixed-dimension detectors live in
 `cpp/src/benchmarks/erx/` and are linked into the `hyperad_tests` executable. CMake generates its test driver.
 
+![ERX 逐行检测流程，含背景更新、预热判断和马氏距离评分](doc/erx_flow.png)
+
 To compare all three implementations with shared projection weights and
 pixel scores from the Python reference, run:
 
@@ -55,6 +59,46 @@ For a CLion build, pass `--binary <profile-build-dir>/hyperad_tests`.
 Use `--beach` to include the first 256 lines of the local Beach dataset.
 The CSV reports speedup as handwritten runtime mean latency divided by the
 selected implementation's mean latency on scored lines.
+
+### ERX sustained throughput
+
+Running `python/test_speed/run_erx_throughput.py` with no arguments replays Beach live using
+`erx_eigen_d5_lto_off_native_on`. Pass `--datasets SNP` to change the dataset.
+
+**CLion** — Reload CMake, choose a CMake Application target such as
+`erx_eigen_d20_lto_on_native_on`, then click **Run ▶**. Empty program arguments
+replay Beach. For another dataset enter `--dataset Synthetic` or `--dataset SNP`.
+The selected target builds on demand. Its Run console shows lines/s and spectra/s
+every 256 scored lines, followed by the whole-scan average and Python parity
+result. The working directory can be anywhere.
+
+Build all 64 binaries in a single Release profile, or replace `erx_throughput_all`
+with one target such as `erx_manual_d20_lto_on_native_off`.
+
+```bash
+cmake -S . -B build/throughput-clang -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build build/throughput-clang --target erx_throughput_all -j 8
+.venv/bin/python python/test_speed/run_erx_throughput.py --build build/throughput-clang
+```
+
+The Linux runner pins the process to one logical CPU (override with `--cpu`).
+It checks the compile and link commands, checks every scored pixel against
+Python, then times five complete replays in rotating target order.
+Only the scored portion of each scan is timed. Loading data, detector
+construction, the first 98 lines and score export are outside the timer.
+The summary CSV records dataset, backend, projection, LTO, native, median lines/s,
+parity, maximum absolute error and individual repeat rates. Convert lines/s to
+spectra/s by multiplying by line width, or to equivalent microseconds/line by
+dividing one million by lines/s. Defaults are five repeats, seed 23, momentum 0.1,
+row normalization and absolute/relative tolerances of 1e-9.
+Use the parity column to select numerically validated results. Use `--target NAME --datasets Beach` to
+run a single configuration.
+
+The matrix crosses Eigen/manual, LTO on/off, native on/off and projected
+dimensions 5/10/20/30/40/60/80 or full spectrum. Projected kernels compile
+the feature dimension into the matrix or array type. Full-spectrum kernels
+read the band count at runtime. SNP has 13 bands, so projections above 13
+expand the spectrum. Leave global CPU/LTO flags unset for this comparison.
 
 The scoring library exposes its API in `cpp/include/hyperad/rx/rx_threshold_scorer.hpp`
 and implements the kernels in `cpp/src/rx/rx_threshold_scorer.cpp`. The benchmark entry
