@@ -1,3 +1,5 @@
+// 定义 ERX 性能回放使用的缓冲区和逐行计时逻辑。
+
 #pragma once
 
 #include "hyperad/erx/erx_config.hpp"

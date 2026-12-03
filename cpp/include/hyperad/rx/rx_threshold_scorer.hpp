@@ -1,3 +1,5 @@
+// 声明 RX 阈值评分接口，供调用方用背景的 Cholesky 因子计算逐像素告警。
+
 #pragma once
 
 #include <array>

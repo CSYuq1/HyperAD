@@ -1,25 +1,27 @@
-create_test_sourcelist(test_sources test_driver.cpp erx_replay_benchmark.cpp rx_early_exit_benchmark.cpp)
-add_executable(hyperad_tests
-    "${CMAKE_CURRENT_BINARY_DIR}/test_driver.cpp"
+# 生成独立的 ERX 回放和 RX 提前退出测速程序，并加载 ERX 吞吐量目标。
+
+function(add_hyperad_benchmark target)
+    set(driver "${CMAKE_CURRENT_BINARY_DIR}/${target}_driver.cpp")
+    file(GENERATE OUTPUT "${driver}" CONTENT
+"int ${target}(int, char**);
+int main(int argc, char** argv) { return ${target}(argc, argv); }
+")
+    add_executable(${target} EXCLUDE_FROM_ALL "${driver}" ${ARGN})
+    set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_compile_options(${target} PRIVATE -march=native)
+endfunction()
+
+add_hyperad_benchmark(erx_replay_benchmark
     ../erx/eigen_erx_detector.cpp
-    ../rx/rx_threshold_scorer.cpp
+    ../erx/fixed_erx_baseline.cpp
+    ../erx/runtime_erx_baseline.cpp
     erx/erx_replay_benchmark.cpp
-    erx/fixed_dimension_replay.cpp
-    erx/fixed_erx_baseline.cpp
-    erx/runtime_erx_baseline.cpp
-    rx/rx_early_exit_benchmark.cpp
-    rx/rx_latency_measurement.cpp
-    rx/rx_decision_validation.cpp
-    rx/synthetic_rx_scan.cpp)
+    erx/fixed_dimension_replay.cpp)
+target_include_directories(erx_replay_benchmark SYSTEM PRIVATE "${eigen_SOURCE_DIR}")
 
-set_target_properties(hyperad_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
-target_compile_options(hyperad_tests PRIVATE -march=native)
-target_include_directories(hyperad_tests SYSTEM PRIVATE "${eigen_SOURCE_DIR}")
-
-find_program(TEST_PYTHON NAMES python3 python HINTS "${PROJECT_SOURCE_DIR}/.venv/bin" REQUIRED)
-add_test(NAME erx_python_parity COMMAND "${TEST_PYTHON}"
-    "${PROJECT_SOURCE_DIR}/python/test_speed/verify_cpp_erx.py"
-    --binary $<TARGET_FILE:hyperad_tests> --compare --dims 1 3 5 --repeats 1)
-add_test(NAME rx_early_exit COMMAND hyperad_tests rx_early_exit_benchmark 13 31)
+add_hyperad_benchmark(rx_early_exit_benchmark
+    ../rx/rx_threshold_scorer.cpp
+    ../fixtures/rx/synthetic_rx_scan.cpp
+    rx/rx_early_exit_benchmark.cpp)
 
 add_subdirectory(erx/throughput)

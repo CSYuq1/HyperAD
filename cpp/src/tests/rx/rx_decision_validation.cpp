@@ -1,10 +1,19 @@
-#include "hyperad/benchmarks/rx/rx_early_exit_benchmark.hpp"
+// 逐像素核对各 RX 评分路径的告警判定，并汇总提前退出和实际求解分量数。
 
+#include "hyperad/fixtures/rx/synthetic_rx_scan.hpp"
+
+#include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <iostream>
 #include <stdexcept>
+#include <vector>
 
-namespace hyperad::rx_benchmark {
+namespace {
+namespace rx = hyperad::rx;
+using hyperad::rx_fixture::Scan;
+using hyperad::rx_fixture::ScanShape;
+using hyperad::rx_fixture::threshold;
 
 // 校验各评分路径的输出，并统计提前退出像素数和每像素平均求解分量数。
 void validate(const Scan& scan, ScanShape shape, rx::Scorer& scorer, rx::CholeskyFactor factor) {
@@ -41,4 +50,24 @@ void validate(const Scan& scan, ScanShape shape, rx::Scorer& scorer, rx::Cholesk
               << '\n';
 }
 
+} // namespace
+
+int rx_decision_validation(int, char**)
+{
+    namespace fixture = hyperad::rx_fixture;
+    try {
+        constexpr fixture::ScanShape shape{13, 31};
+        rx::Scorer scorer{shape.bands};
+        const auto factor = fixture::make_factor(shape.bands);
+        for (const double prevalence : {0.001, 0.5}) {
+            for (const std::size_t defect_band : {std::size_t{0}, shape.bands - 1}) {
+                const auto scan = fixture::make_scan(shape, factor, prevalence, defect_band);
+                validate(scan, shape, scorer, factor);
+            }
+        }
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 }

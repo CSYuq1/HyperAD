@@ -1,3 +1,5 @@
+// 定义 Eigen 和手写 ERX 共用的输入尺寸、投影、预热及背景更新配置。
+
 #pragma once
 
 #include <cstddef>

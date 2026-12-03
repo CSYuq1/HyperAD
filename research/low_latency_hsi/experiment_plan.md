@@ -48,8 +48,8 @@ taskset -c 4 /tmp/hyperad-rx-early-exit
 
 ```bash
 cmake -S . -B build/rx-experiment -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-march=native
-cmake --build build/rx-experiment --target hyperad_tests
-taskset -c 4 ./build/rx-experiment/hyperad_tests rx_early_exit_benchmark
+cmake --build build/rx-experiment --target rx_early_exit_benchmark
+taskset -c 4 ./build/rx-experiment/rx_early_exit_benchmark
 ```
 
 108 波段 × 640 像素，96 条预生成 BIP FP32 行，密集下三角正定因子已知。每个场景 5 轮、8 行/方法显式预热、轮换方法顺序。白化空间标准高斯，以种子 20261120 在首或末分量注入 18 个标准差的偏移。阈值采用平方分数 160。每种方法输出同一格式的二值数组，计时覆盖输出全行数组的评分过程。逐像素参照和提前退出使用同一前代顺序，提前退出每 8 个分量检查一次。SIMD 版本跨 16 个像素求解，GCC 优化报告确认若干内层块使用 64 字节向量。计时后消费输出，避免死代码消除。给定该构造，四场景合计 245,760 像素，提前版与 SIMD 版相对于完整逐像素参照均 **0 判定差异**。

@@ -1,8 +1,10 @@
-#include "hyperad/benchmarks/rx/rx_early_exit_benchmark.hpp"
+// 用固定种子生成 RX 实验的合成背景因子和含注入异常的扫描线。
+
+#include "hyperad/fixtures/rx/synthetic_rx_scan.hpp"
 
 #include <random>
 
-namespace hyperad::rx_benchmark {
+namespace hyperad::rx_fixture {
 
 // 构造对角线为正的合成因子。上三角由缓冲区初始化为零。
 std::vector<float> make_factor(std::size_t bands) {

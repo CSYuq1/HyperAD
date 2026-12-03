@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 from threadpoolctl import threadpool_limits
-from verify_cpp_erx import ROOT, ERX, ATOL, RTOL, SEED
+from verify_cpp_erx import ROOT, ERX, ATOL, RTOL, SEED, convert_replay, scan_converter
 
 DIMS = (5, 10, 20, 30, 40, 60, 80, 0)
 DATA = {"Beach": "beach_dataset/beach_hsi.npy", "Synthetic": "synthetic_dataset/synthetic_hsi.npy",
@@ -63,35 +63,30 @@ def target_matrix(build, selected):
                    compile_flags=" | ".join(compile_flags), link_flags=link_flags)
 
 
-def prepare(cube, dim, scan_file):
-    """分块转为逐行 float64，只生成一次共享输入和逐像素参考分数。"""
-    pixels, lines, bands = cube.shape
+def prepare(converter, source, shape, dim, scan_file):
+    """调用 C++ 转换工具并在相同输入上计算 Python 参考分数。"""
+    pixels, lines, bands = shape
     detector = ERX(bands, pixels, 99, dim or None, 0.1, True, random_state=SEED)
     weights = (np.ascontiguousarray(detector.random_projector.components_.toarray())
                if dim else np.empty((0, bands)))
     expected = np.full((lines, pixels), -12345.0)
-    digest = sha256()
-    with scan_file.open("wb") as stream, np.errstate(invalid="ignore"):
-        stream.write(f"{lines} {pixels} {bands} {dim} 99 0.1 1\n".encode())
-        weights.tofile(stream)
-        for start in range(0, lines, 32):
-            batch = np.ascontiguousarray(cube[:, start:start + 32, :].transpose(1, 0, 2), dtype=np.float64)
-            digest.update(batch.data)
-            batch.tofile(stream)
-            for i, line in enumerate(batch, start):
-                score = detector.forward(line)
-                if score is not None:
-                    expected[i] = score
-    return expected, digest.hexdigest(), sha256(weights.data.tobytes()).hexdigest()
+    scan = convert_replay(converter, source, scan_file, (lines, pixels, bands), dim, 99, 0.1, True, weights)
+    with np.errstate(invalid="ignore"):
+        for i, line in enumerate(scan):
+            score = detector.forward(line)
+            if score is not None:
+                expected[i] = score
+    return expected, sha256(scan).hexdigest(), sha256(weights).hexdigest()
 
 
-def measure(build, dataset, group, repeats, temp, cpu):
+def measure(build, converter, dataset, group, repeats, temp, cpu):
     """先逐像素校验，再轮换通过校验的目标测量吞吐量；失败配置保留实际误差。"""
-    cube = np.load(ROOT / "data" / DATA[dataset], mmap_mode="r")
-    pixels, lines, bands = cube.shape
+    source = ROOT / "data" / DATA[dataset]
+    pixels, lines, bands = np.load(source, mmap_mode="r").shape
     dim = group[0]["projection"]
     scan, output = temp / "scan.bin", temp / "scores.bin"
-    expected, input_hash, weight_hash = prepare(cube, 0 if dim == "full" else dim, scan)
+    expected, input_hash, weight_hash = prepare(converter, source, (pixels, lines, bands),
+                                                0 if dim == "full" else dim, scan)
     scored = lines - 98
     rows = []
     for target in group:
@@ -121,14 +116,14 @@ def measure(build, dataset, group, repeats, temp, cpu):
     return rows
 
 
-def live_replay(binary, dim, dataset, temp):
+def live_replay(binary, converter, dim, dataset, temp):
     """直接回放 CLion 选中的可执行文件，让子进程的分段进度直通控制台。"""
-    cube = np.load(ROOT / "data" / DATA[dataset], mmap_mode="r")
-    pixels, lines, bands = cube.shape
+    source = ROOT / "data" / DATA[dataset]
+    pixels, lines, bands = np.load(source, mmap_mode="r").shape
     print(f"{binary.name} | {dataset}: {lines} lines × {pixels} pixels × {bands} bands", flush=True)
     print("正在准备共享投影和 Python 参考分数…", flush=True)
     scan, output = temp / "scan.bin", temp / "scores.bin"
-    expected, _, _ = prepare(cube, dim, scan)
+    expected, _, _ = prepare(converter, source, (pixels, lines, bands), dim, scan)
     print("开始回放，前 98 行预热，每 256 条出分行刷新本段吞吐量。", flush=True)
     ns = int(subprocess.check_output([binary, scan, output, "--progress"]))
     actual = np.fromfile(output).reshape(lines, pixels)
@@ -183,14 +178,18 @@ def run():
     os.sched_setaffinity(0, {args.cpu})
     if args.live:
         binary, dim = args.live
+        binary = Path(binary).resolve()
+        build = next(parent for parent in binary.parents if (parent / "CMakeCache.txt").is_file())
+        converter = scan_converter(build)
         with TemporaryDirectory() as folder, threadpool_limits(limits=1):
             for dataset in args.datasets:
-                live_replay(Path(binary), int(dim), dataset, Path(folder))
+                live_replay(binary, converter, int(dim), dataset, Path(folder))
         return 0
     build = args.build.resolve()
     configs = list(target_matrix(build, args.target))
     if len(configs) != (1 if args.target else 64):
         parser.error("Unknown target or incomplete matrix")
+    converter = scan_converter(build)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     dest = args.output or ROOT / "results" / "erx" / f"throughput_{stamp}.csv"
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -200,7 +199,7 @@ def run():
         for dataset in args.datasets:
             for dimension in dict.fromkeys(t["projection"] for t in configs):
                 group = [t for t in configs if t["projection"] == dimension]
-                rows = measure(build, dataset, group, args.repeats, Path(folder), args.cpu)
+                rows = measure(build, converter, dataset, group, args.repeats, Path(folder), args.cpu)
                 if writer is None:
                     writer = csv.DictWriter(stream, fieldnames=SUMMARY_FIELDS, extrasaction="ignore")
                     writer.writeheader()

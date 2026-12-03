@@ -1,5 +1,7 @@
+// 将输入配置中的有效维数映射到对应的固定维数手写 ERX 回放实例。
+
 #include "hyperad/benchmarks/erx/erx_line_replay.hpp"
-#include "hyperad/benchmarks/erx/fixed_erx_baseline.hpp"
+#include "hyperad/erx/erx_baseline.hpp"
 
 #include <array>
 #include <utility>

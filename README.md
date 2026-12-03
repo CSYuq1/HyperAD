@@ -13,7 +13,7 @@ and the bottom shows ERX's detection heatmap (Garske et al. 2024).</em></p>
 ## Repository layout
 
 ```text
-cpp/           C++ targets and benchmarks
+cpp/           C++ detectors, correctness tests, and performance benchmarks
 python/        Python detectors, experiments, examples, and tests
 data/          Shared local datasets
 research/      Research notes and experiment design
@@ -30,7 +30,9 @@ fetch `origin` in that checkout, check out the desired upstream revision, and re
 For a first build without network access, pass
 `-DFETCHCONTENT_SOURCE_DIR_EIGEN=/path/to/eigen` with an existing Eigen checkout.
 In CLion, reload CMake, select **All Tests** (CTest) and click Run.
-The ERX test uses the project Python environment and the RX test runs directly in C++.
+Both tests run directly in C++. The ERX test checks the warmup boundary and compares
+the Eigen implementation with the handwritten baselines on a deterministic scan.
+The RX test checks that all scoring paths produce the same anomaly decisions.
 For a command-line build:
 
 ```bash
@@ -42,8 +44,11 @@ ctest --test-dir build --output-on-failure
 The synchronous ERX implementation is in `cpp/src/erx/eigen_erx_detector.cpp`.
 Use `hyperad::Erx<>` from `hyperad/erx/eigen_erx_detector.hpp` with one input and one score
 buffer per line. `Erx<D>` checks the configured dimension and uses the same
-Eigen kernels. The handwritten runtime and fixed-dimension detectors live in
-`cpp/src/benchmarks/erx/` and are linked into the `hyperad_tests` executable. CMake generates its test driver.
+Eigen kernels. The handwritten runtime and fixed-dimension baselines share
+`cpp/include/hyperad/erx/erx_baseline.hpp`. Both backends use `ErxConfig`.
+The fixed-dimension Eigen kernel used in throughput experiments is defined
+alongside the Eigen detector. Correctness tests live in `cpp/src/tests/` and
+performance executables live in `cpp/src/benchmarks/`. CMake generates their entry points.
 
 ![ERX 逐行检测流程，含背景更新、预热判断和马氏距离评分](doc/erx_flow.png)
 
@@ -51,26 +56,55 @@ To compare all three implementations with shared projection weights and
 pixel scores from the Python reference, run:
 
 ```bash
+cmake --build build --target erx_replay_benchmark
 mkdir -p results/erx
 .venv/bin/python python/test_speed/verify_cpp_erx.py --compare --dims 1 5 37 --repeats 3 > results/erx/compare.csv
 ```
 
-For a CLion build, pass `--binary <profile-build-dir>/hyperad_tests`.
+For a CLion build, build the `erx_replay_benchmark` target and pass
+`--binary <profile-build-dir>/erx_replay_benchmark`.
 Use `--beach` to include the first 256 lines of the local Beach dataset.
 The CSV reports speedup as handwritten runtime mean latency divided by the
 selected implementation's mean latency on scored lines.
 
 ### ERX sustained throughput
 
+Use `erx_convert_scan` to prepare a replay without Python. It converts a
+three-dimensional C-order NumPy file or a paired ENVI header and raster to the
+existing ERX replay format.
+
+```bash
+cmake --build build --target erx_convert_scan erx_eigen_d5_lto_off_native_on
+./build/erx_convert_scan data/beach_dataset/beach_hsi.npy /tmp/beach-erx.bin --dims 5 --normalise
+./build/throughput/erx_eigen_d5_lto_off_native_on /tmp/beach-erx.bin /tmp/beach-erx-scores.bin --progress
+```
+
+NumPy inputs default to `[pixels, lines, bands]`. Pass `--npy-lines-first` for
+`[lines, pixels, bands]`. For ENVI, pass the `.hdr` file. The converter uses the
+same path without `.hdr` as its binary raster by default. Use
+`--envi-data /path/to/scene.bin` to specify another file. The converter supports
+BIL, BIP, and BSQ, either byte order, and float32, float64, int16, int32, or
+uint16 samples. Use `--lines 256` to replay just the first 256 lines.
+
+Match `--dims` to the benchmark target. The default `--dims 0` uses all bands.
+For projected runs, `--seed` controls the C++ projection. To replay an existing
+projection, pass `--weights` with a row-major binary float64 matrix of shape
+`[dims, bands]`. The converter writes a new file, so use an unused output path.
+Conversion is performed in bounded blocks before replay. The current C++
+throughput executable loads the entire converted scan before timing.
+
 Running `python/test_speed/run_erx_throughput.py` with no arguments replays Beach live using
 `erx_eigen_d5_lto_off_native_on`. Pass `--datasets SNP` to change the dataset.
+This optional runner invokes the C++ converter and calculates Python reference scores.
 
 **CLion** — Reload CMake, choose a CMake Application target such as
-`erx_eigen_d20_lto_on_native_on`, then click **Run ▶**. Empty program arguments
-replay Beach. For another dataset enter `--dataset Synthetic` or `--dataset SNP`.
-The selected target builds on demand. Its Run console shows lines/s and spectra/s
-every 256 scored lines, followed by the whole-scan average and Python parity
-result. The working directory can be anywhere.
+`erx_eigen_d20_lto_on_native_on`, and set its program arguments to
+`/path/to/scan.bin /path/to/scores.bin --progress`. The input uses the ERX
+throughput replay format and its projection dimension must match the target.
+The native executable prints lines/s and spectra/s every 256 scored lines to
+standard error and the total timed nanoseconds to standard output.
+To prepare and replay a built-in dataset with Python parity, invoke the runner
+directly with `--live /path/to/binary 20 --datasets Beach` for this target.
 
 Build all 64 binaries in a single Release profile, or replace `erx_throughput_all`
 with one target such as `erx_manual_d20_lto_on_native_off`.
@@ -100,15 +134,48 @@ the feature dimension into the matrix or array type. Full-spectrum kernels
 read the band count at runtime. SNP has 13 bands, so projections above 13
 expand the spectrum. Leave global CPU/LTO flags unset for this comparison.
 
+### Profile a throughput target on Linux
+
+In CLion, create a **CMake Application** configuration for the executable
+you want to profile, for example `erx_eigen_d20_lto_on_native_on`. Set the
+arguments to `scan.bin scores.bin --repeat 50`, using a replay file with the
+matching dimension. Keep the optimization flags of the throughput build and
+add debug information with `-g`. Each repeat starts with a fresh detector and
+reuses the loaded scan. The executable prints the sum of the scored times.
+
+For a recording limited to scored lines, use `perf record` with profiling
+initially disabled. The executable enables and disables it around each scored
+pass. The example assumes a prebuilt 20-dimensional target and replay file:
+
+```bash
+fifo_dir=$(mktemp -d)
+mkfifo "$fifo_dir/control" "$fifo_dir/ack"
+perf record --no-buildid-cache -e cpu-clock:u -F 999 --call-graph dwarf,32768 \
+    --delay=-1 --control="fifo:$fifo_dir/control,$fifo_dir/ack" -o d20.perf.data -- \
+    ./build/throughput-clang/throughput/erx_eigen_d20_lto_on_native_on scan.bin scores.bin \
+    --repeat 50 --perf-control "$fifo_dir/control" "$fifo_dir/ack"
+perf script -i d20.perf.data -s "$(perf --exec-path)/scripts/python/stackcollapse.py" > d20.collapsed
+rm "$fifo_dir/control" "$fifo_dir/ack"
+rmdir "$fifo_dir"
+```
+
+Open the `.collapsed` file with **Run | Open Profiler Snapshot** in CLion.
+Record each dimension separately. Measure reported throughput in separate
+unprofiled runs to exclude sampling overhead.
+If DWARF stacks stop inside an Eigen kernel with a large stack workspace,
+use a separate profiling build with `-fno-omit-frame-pointer` and, for Clang,
+`-mno-omit-leaf-frame-pointer`, then record with `--call-graph fp`.
+
 The scoring library exposes its API in `cpp/include/hyperad/rx/rx_threshold_scorer.hpp`
-and implements the kernels in `cpp/src/rx/rx_threshold_scorer.cpp`. The benchmark entry
-point, synthetic scan generator, validation and timing are separate files in
-`cpp/src/benchmarks/rx/`. CMake requires ISO C++26.
+and implements the kernels in `cpp/src/rx/rx_threshold_scorer.cpp`.
+The performance benchmark in `cpp/src/benchmarks/rx/` and the decision test in
+`cpp/src/tests/rx/` share the synthetic scan generator in `cpp/src/fixtures/rx/`.
 
 The benchmark defaults to 108 bands and 640 pixels per line. Pass dimensions to change the synthetic input shape without rebuilding:
 
 ```bash
-./build/hyperad_tests rx_early_exit_benchmark 13 31
+cmake --build build --target rx_early_exit_benchmark
+./build/rx_early_exit_benchmark 13 31
 ```
 
 When using the library, construct `hyperad::rx::Scorer` with the input

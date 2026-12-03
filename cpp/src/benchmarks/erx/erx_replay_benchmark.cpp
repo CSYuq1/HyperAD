@@ -1,5 +1,7 @@
+// 读取 ERX 回放输入，运行指定的检测器，并把逐行耗时和分数写给对照脚本。
+
 #include "hyperad/benchmarks/erx/erx_line_replay.hpp"
-#include "hyperad/benchmarks/erx/runtime_erx_baseline.hpp"
+#include "hyperad/erx/erx_baseline.hpp"
 #include "hyperad/erx/eigen_erx_detector.hpp"
 
 #include <fstream>
@@ -24,8 +26,8 @@ int erx_replay_benchmark(int argc, char* argv[])
 {
 	try
 	{
-		// argc 包含测试名，argv[1..3] 依次指定实现、输入文件和结果文件。
-		if (argc != 4) throw std::invalid_argument("Expected variant, input file and output file");
+		// argv[1..3] 依次指定实现、输入文件和结果文件。
+		if (argc != 4) throw std::invalid_argument("Usage: erx_replay_benchmark variant scan.bin scores.bin");
 		std::ifstream input{argv[2], std::ios::binary}; // 二进制回放输入流，先读文本配置，再读双精度权重与光谱。
 		input.exceptions(std::ios::badbit | std::ios::failbit);
 		hyperad::ErxConfig config{};  // 由输入文件头填入的配置，驱动三个实现使用相同的参数。
@@ -65,7 +67,7 @@ int erx_replay_benchmark(int argc, char* argv[])
 	}
 	catch (const std::exception& error)
 	{
-		// 将本次测试失败的原因交给 CTest。
+		// 将本次回放失败的原因传给命令行调用方。
 		std::cerr << error.what() << '\n';
 		return 1;
 	}

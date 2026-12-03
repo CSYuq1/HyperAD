@@ -1,4 +1,6 @@
-#include "hyperad/benchmarks/erx/runtime_erx_baseline.hpp"
+// 实现运行时维数的手写 ERX，对逐行光谱执行投影、背景更新和异常评分。
+
+#include "hyperad/erx/erx_baseline.hpp"
 
 #include <algorithm>
 #include <cmath>

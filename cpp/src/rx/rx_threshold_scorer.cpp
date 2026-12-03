@@ -1,3 +1,5 @@
+// 实现 RX 的标量完整评分、阈值提前退出和分块评分路径。
+
 #include "hyperad/rx/rx_threshold_scorer.hpp"
 
 #include <limits>
