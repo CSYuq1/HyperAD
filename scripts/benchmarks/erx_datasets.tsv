@@ -1,0 +1,5 @@
+# 数据集名称（Tab）相对于仓库根目录的输入路径
+Beach	data/beach_dataset/beach_hsi.npy
+Synthetic	data/synthetic_dataset/synthetic_hsi.npy
+SNP	data/snp_dataset/snp_msi_float32.npy
+AVIRIS-NG	data/aviris-ng/ang20191004t221515/ang20191004t221515_rdn_v2x1_clip.hdr

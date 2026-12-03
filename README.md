@@ -69,6 +69,29 @@ selected implementation's mean latency on scored lines.
 
 ### ERX sustained throughput
 
+In CLion, select **ERX Throughput - All Datasets** and click **Run**.
+The shared Shell Script configuration runs in the Terminal and uses the existing
+`build/erx-perf` CMake build. Set `--build-dir <configured-build>` in its script
+options to use another build. The script builds the selected targets before replay.
+
+This sweep uses the Eigen native/ThinLTO targets for dimensions
+5, 10, 20, 30, 40, 60, 80, and full spectrum. It takes five measurements per
+dataset and dimension from `scripts/benchmarks/erx_datasets.tsv`. Each scene
+starts with a fresh ERX background. The script keeps one converted scan at a
+time and binds the replay to the first available logical CPU by default.
+It saves `runs.csv` and `summary.csv` in a new `results/erx/batch_*/` directory.
+The terminal and CSVs report microseconds per scored line alongside throughput.
+Each round divides its total scoring time by its scored line count.
+The summary includes per-scene medians and across-scene medians computed from
+each round's total scored spectra divided by the sum of its scoring times.
+
+Set the following options for a short check from the terminal or the CLion
+configuration. Add `--cpu 4` to reuse the CPU from the Beach profiling run.
+
+```bash
+bash scripts/benchmarks/erx_throughput_batch.sh --dimensions 5,20 --lines 110 --repeats 2
+```
+
 Use `erx_convert_scan` to prepare a replay without Python. It converts a
 three-dimensional C-order NumPy file or a paired ENVI header and raster to the
 existing ERX replay format.
