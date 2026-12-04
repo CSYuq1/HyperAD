@@ -1,9 +1,11 @@
-# 设置 C++ 语言标准和头文件路径，并加载转换、测试与测速目标。
-
-set(CMAKE_CXX_STANDARD 26)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-include_directories("${CMAKE_CURRENT_SOURCE_DIR}/include")
+# 按根工程选项加载工具、正确性测试和按需构建的性能实验。
 add_subdirectory(src/io)
-add_subdirectory(src/tests)
-add_subdirectory(src/benchmarks)
+if(BUILD_TESTING)
+    add_subdirectory(src/tests)
+endif()
+if(HYPERAD_BUILD_BENCHMARKS)
+    add_subdirectory(src/benchmarks)
+    if(HYPERAD_ENABLE_TRACY)
+        include(targets_tracy.cmake)
+    endif()
+endif()

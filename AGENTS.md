@@ -21,7 +21,7 @@
 - 保持项目已有的 `.hpp`、`.cpp` 后缀。跨编译单元的声明放在头文件，非内联定义放在实现文件。模板定义留在实例化点可见的位置。
 - 头文件可独立包含，直接包含自身使用的声明。实现文件包含对应的接口头文件。算法层不依赖测试、测速或数据生成代码。测试和测速可以各自依赖算法与共用实验输入。
 - 构建类型由用户在 CLion profile 或命令行选择。仓库不提供 `CMakePresets.json`，也不设置默认 `CMAKE_BUILD_TYPE`。
-- 根 CMake 管理项目和依赖，`cpp/CMakeLists.txt` 管理 C++ 语言要求。`cpp/src/tests/CMakeLists.txt` 注册 CTest，`cpp/src/benchmarks/CMakeLists.txt` 管理按需构建的测速程序。测试和测速的入口由 CMake 生成。
+- 根目录 `CMakeLists.txt` 统一管理项目版本、C++ 标准、库目标、第三方依赖版本和公共构建选项。`cpp/CMakeLists.txt` 仅组织子目录，子目录通过 `target_link_libraries` 声明依赖，不重复设置标准、依赖版本或全局包含目录。`cpp/src/tests/CMakeLists.txt` 注册 CTest，`cpp/src/benchmarks/CMakeLists.txt` 管理按需构建的测速程序。测试和测速的入口由 CMake 生成。
 - 移动文件时同步更新包含路径、CMake 源清单、脚本的根目录定位及 README 命令。用受影响目标和实际回放验证。
 
 以上目录名称是 HyperAD 的项目约定。接口与实现分离、头文件自包含和显式依赖遵循 [C++ Core Guidelines 的 Source files 章节](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-source)。

@@ -24,9 +24,11 @@ build/         Local CMake build output
 
 C++ directory and dependency rules are in [AGENTS.md](AGENTS.md).
 
-CMake FetchContent initially clones Eigen's upstream `master` branch into the build directory.
-Reloading a configured CLion profile reuses its checkout. To refresh the branch explicitly,
-fetch `origin` in that checkout, check out the desired upstream revision, and rebuild.
+The root CMakeLists.txt owns the C++ standard, libraries, dependency revisions and build options.
+Eigen is pinned to the revision verified against the sparse projection hooks. Tracy is optional.
+Use `-DHYPERAD_ENABLE_TRACY=ON` for profiling or `OFF` to skip it. See [Tracy setup](cpp/README_tracy.md).
+Use `-DBUILD_TESTING=OFF` to omit tests or `-DHYPERAD_BUILD_BENCHMARKS=OFF` to omit all benchmarks.
+The default build still excludes performance executables.
 For a first build without network access, pass
 `-DFETCHCONTENT_SOURCE_DIR_EIGEN=/path/to/eigen` with an existing Eigen checkout.
 In CLion, reload CMake, select **All Tests** (CTest) and click Run.
