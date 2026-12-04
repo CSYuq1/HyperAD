@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 按数据清单运行 C++ 转换器和吞吐量程序，输出逐轮和汇总 CSV。
+# Run C++ throughput benchmarks and optionally record perf samples per scene and dimension.
 set -euo pipefail
 export LC_ALL=C
 
@@ -17,15 +17,24 @@ repeats=5
 limit=
 cpu=
 buffer=99
+profile=false
+perf_build_dir=
+perf_seconds=3
+perf_frequency=999
 
 while (( $# )); do
     case "$1" in
         --help)
-            printf '%s\n' "Usage: bash $0 [--build-dir DIR] [--manifest TSV] [--dimensions 5,20,full] [--repeats N] [--lines N] [--cpu N]"
+            printf '%s\n' "Usage: bash $0 [--build-dir DIR] [--manifest TSV] [--dimensions 5,20,full] [--repeats N] [--lines N] [--cpu N]" \
+                "       [--perf [--perf-build-dir DIR] [--perf-seconds SECONDS]]"
             exit
             ;;
-        --build-dir|--manifest|--dimensions|--repeats|--lines|--cpu)
-            (( $# >= 2 )) || die "缺少 $1 的值"
+        --perf)
+            profile=true
+            shift
+            ;;
+        --build-dir|--manifest|--dimensions|--repeats|--lines|--cpu|--perf-build-dir|--perf-seconds)
+            (( $# >= 2 )) || die "Missing value for $1"
             case "$1" in
                 --build-dir) build_dir=$2 ;;
                 --manifest) manifest=$2 ;;
@@ -33,51 +42,72 @@ while (( $# )); do
                 --repeats) repeats=$2 ;;
                 --lines) limit=$2 ;;
                 --cpu) cpu=$2 ;;
+                --perf-build-dir) profile=true; perf_build_dir=$2 ;;
+                --perf-seconds) profile=true; perf_seconds=$2 ;;
             esac
             shift 2
             ;;
-        *) die "未知参数 $1" ;;
+        *) die "Unknown option $1" ;;
     esac
 done
 
-[[ $repeats =~ ^[1-9][0-9]*$ ]] || die "--repeats 必须是正整数"
+[[ $repeats =~ ^[1-9][0-9]*$ ]] || die "--repeats must be a positive integer"
 if [[ -n $limit ]]; then
     [[ $limit =~ ^[1-9][0-9]*$ ]] && (( limit >= buffer )) ||
-        die "--lines 至少需要 $buffer 行"
+        die "--lines must be at least $buffer"
 fi
 [[ -f "$build_dir/CMakeCache.txt" ]] ||
-    die "找不到已配置的 CMake 构建目录 $build_dir，请设置 --build-dir"
+    die "Missing CMake build directory $build_dir. Set --build-dir to a configured build."
 build_dir=$(cd -- "$build_dir" && pwd -P)
-[[ -r $manifest ]] || die "无法读取数据清单 $manifest"
+[[ -r $manifest ]] || die "Cannot read dataset manifest $manifest"
+
+if $profile; then
+    [[ $perf_seconds =~ ^[0-9]+([.][0-9]+)?$ ]] &&
+        awk -v seconds="$perf_seconds" 'BEGIN { exit !(seconds > 0) }' ||
+        die "--perf-seconds must be greater than zero"
+    command -v perf >/dev/null || die "Cannot find perf"
+    collapse_script="$(perf --exec-path)/scripts/python/stackcollapse.py"
+    [[ -r $collapse_script ]] || die "Cannot find perf stack export script $collapse_script"
+    if [[ -n $perf_build_dir ]]; then
+        [[ -f "$perf_build_dir/CMakeCache.txt" ]] ||
+            die "Missing CMake build directory for frame-pointer profiling: $perf_build_dir"
+        perf_build_dir=$(cd -- "$perf_build_dir" && pwd -P)
+        call_graph=fp
+    else
+        perf_build_dir=$build_dir
+        call_graph=dwarf,32768
+    fi
+fi
 
 declare -A seen_datasets=()
 datasets=()
 inputs=()
 while IFS=$'\t' read -r dataset source || [[ -n $dataset ]]; do
     [[ -z $dataset || $dataset == \#* ]] && continue
-    [[ $dataset =~ ^[A-Za-z0-9._-]+$ && -n $source && $source != *$'\t'* ]] ||
-        die "数据清单格式应为 名称<TAB>路径，发现无效条目 $dataset"
-    [[ ! -v "seen_datasets[$dataset]" ]] || die "数据清单中的名称重复 $dataset"
-    [[ -r $source && -f $source ]] || die "找不到场景 $dataset 的输入 $source"
+    [[ $dataset =~ ^[A-Za-z0-9._-]+$ && $dataset != . && $dataset != .. &&
+        -n $source && $source != *$'\t'* ]] ||
+        die "Invalid manifest entry $dataset. Expected name<TAB>path."
+    [[ ! -v "seen_datasets[$dataset]" ]] || die "Duplicate dataset name $dataset"
+    [[ -r $source && -f $source ]] || die "Cannot read input for $dataset: $source"
     case "${source,,}" in
         *.npy) ;;
         *.hdr) [[ -f ${source%.*} && -r ${source%.*} ]] ||
-            die "找不到场景 $dataset 的 ENVI 辐亮度文件 ${source%.*}" ;;
-        *) die "场景 $dataset 的输入应为 .npy 或 .hdr" ;;
+            die "Cannot read ENVI radiance for $dataset: ${source%.*}" ;;
+        *) die "Input for $dataset must be an .npy or .hdr file" ;;
     esac
     seen_datasets[$dataset]=1
     datasets+=("$dataset")
     inputs+=("$source")
 done < "$manifest"
-(( ${#datasets[@]} > 0 )) || die "数据清单为空 $manifest"
+(( ${#datasets[@]} > 0 )) || die "Empty dataset manifest $manifest"
 
 [[ $dimension_list =~ ^(5|10|20|30|40|60|80|full)(,(5|10|20|30|40|60|80|full))*$ ]] ||
-    die "--dimensions 可选 5,10,20,30,40,60,80,full"
+    die "--dimensions accepts 5,10,20,30,40,60,80,full"
 IFS=, read -ra dimensions <<< "$dimension_list"
 declare -A seen_dimensions=()
 targets=()
 for dim in "${dimensions[@]}"; do
-    [[ ! -v "seen_dimensions[$dim]" ]] || die "重复的投影维数 $dim"
+    [[ ! -v "seen_dimensions[$dim]" ]] || die "Duplicate projection dimension $dim"
     seen_dimensions[$dim]=1
     label=d$dim
     [[ $dim != full ]] || label=full
@@ -86,29 +116,103 @@ done
 
 if [[ -z $cpu ]]; then
     affinity=$(taskset -pc "$$")
-    [[ $affinity =~ :[[:space:]]*([0-9]+) ]] || die "无法确定当前进程可用的 CPU"
+    [[ $affinity =~ :[[:space:]]*([0-9]+) ]] || die "Cannot determine an available logical CPU"
     cpu=${BASH_REMATCH[1]}
 fi
-[[ $cpu =~ ^[0-9]+$ ]] || die "--cpu 必须是非负整数"
-taskset -c "$cpu" true || die "当前进程无法使用 CPU $cpu"
+[[ $cpu =~ ^[0-9]+$ ]] || die "--cpu must be a nonnegative integer"
+taskset -c "$cpu" true || die "CPU $cpu is outside the current affinity mask"
 
 build_type=$(sed -n 's/^CMAKE_BUILD_TYPE:[^=]*=//p' "$build_dir/CMakeCache.txt")
-printf '构建目录 %s（%s），测速绑定 CPU %s\n' "$build_dir" "$build_type" "$cpu"
+printf 'Build %s (%s), CPU %s\n' "$build_dir" "$build_type" "$cpu"
 cmake --build "$build_dir" --target erx_convert_scan "${targets[@]}" --parallel 4
+if $profile && [[ $perf_build_dir != "$build_dir" ]]; then
+    cmake --build "$perf_build_dir" --target "${targets[@]}" --parallel 4
+fi
 
 mkdir -p "$repo/results/erx"
-result_dir=$(mktemp -d "$repo/results/erx/batch_$(date -u +%Y%m%dT%H%M%SZ)_XXXXXX")
+started_at=$(TZ=Asia/Shanghai date '+%FT%T%:z')
+stamp=${started_at:0:19}
+stamp=${stamp/T/_}
+stamp=${stamp//:/-}
+scene_label="${#datasets[@]}-scenes"
+if (( ${#datasets[@]} == 1 )); then scene_label=${datasets[0]}; fi
+dimension_label="${#dimensions[@]}-dims"
+if (( ${#dimensions[@]} == 1 )); then
+    dimension_label="d${dimensions[0]}"
+    [[ ${dimensions[0]} != full ]] || dimension_label=all-bands
+fi
+scan_label=full-scene
+[[ -z $limit ]] || scan_label="first-${limit}-lines"
+repeat_label="${repeats}-runs"
+if (( repeats == 1 )); then repeat_label=1-run; fi
+measurement=throughput
+if $profile; then measurement=throughput-perf; fi
+base_dir="$repo/results/erx/${stamp}_${scene_label}_${dimension_label}_${scan_label}_${repeat_label}_${measurement}"
+result_dir=$base_dir
+suffix=2
+while ! mkdir -- "$result_dir" 2>/dev/null; do
+    [[ -e $result_dir || -L $result_dir ]] || die "Cannot create results directory $result_dir"
+    result_dir="${base_dir}_${suffix}"
+    (( suffix += 1 ))
+done
 work=$(mktemp -d "$build_dir/erx-batch.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-printf '结果目录 %s\n' "$result_dir"
+printf 'Results directory: %s\n' "$result_dir"
 
 runs="$result_dir/runs.csv"
 printf 'dataset,dimension,round,raw_bands,pixels_per_line,scored_lines,scored_spectra,elapsed_ns,lines_per_s,spectra_per_s,mean_us_per_line\n' > "$runs"
-printf 'build_dir=%s\nbuild_type=%s\nbackend=eigen\nlto=on\nnative=on\ncpu=%s\ndimensions=%s\nrepeats=%s\nbuffer=%s\nseed=23\nline_limit=%s\n' \
-    "$build_dir" "$build_type" "$cpu" "$dimension_list" "$repeats" "$buffer" "$limit" > "$result_dir/settings.txt"
+printf 'started_at=%s\nbuild_dir=%s\nbuild_type=%s\nbackend=eigen\nlto=on\nnative=on\ncpu=%s\ndimensions=%s\nrepeats=%s\nbuffer=%s\nseed=23\nline_limit=%s\n' \
+    "$started_at" "$build_dir" "$build_type" "$cpu" "$dimension_list" "$repeats" "$buffer" "$limit" > "$result_dir/settings.txt"
 cp -- "$manifest" "$result_dir/datasets.tsv"
+
+profile_failures=0
+if $profile; then
+    mkfifo "$work/control" "$work/ack"
+    profiles="$result_dir/profiles.csv"
+    printf 'dataset,dimension,replays,scored_lines,scored_spectra,scoring_seconds,samples,samples_with_erx_entry,lost_samples,recording\n' > "$profiles"
+    printf 'perf_build_dir=%s\nperf_event=cpu-clock:u\nperf_frequency=%s\nperf_call_graph=%s\nperf_target_seconds=%s\n' \
+        "$perf_build_dir" "$perf_frequency" "$call_graph" "$perf_seconds" >> "$result_dir/settings.txt"
+fi
+
+# Reuse the input for profiling after the unprofiled runs have been timed.
+record_profile() {
+    local dataset=$1 dim=$2 target=$3 scored=$4 pixels=$5 fastest_ns=$6
+    local directory="$result_dir/profiles/$dataset/$dim"
+    local perf_repeats ns sample_counts samples entry_samples lost stats log
+    mkdir -p "$directory" || return 1
+    log="$directory/record.log"
+    perf_repeats=$(awk -v seconds="$perf_seconds" -v ns="$fastest_ns" \
+        'BEGIN { count=seconds*1e9/ns; printf "%.0f\n", (count>int(count) ? int(count)+1 : int(count)) }' \
+        2>"$log") || return 1
+    (( perf_repeats > 0 )) || perf_repeats=1
+    printf '  Recording perf over %s replays\n' "$perf_repeats"
+
+    ns=$(perf record --no-buildid-cache -m 256 -e cpu-clock:u -F "$perf_frequency" \
+        --call-graph "$call_graph" --delay=-1 --control="fifo:$work/control,$work/ack" \
+        -o "$directory/score.perf.data" -- taskset -c "$cpu" "$perf_build_dir/throughput/$target" "$scan" "$scores" \
+        --repeat "$perf_repeats" --perf-control "$work/control" "$work/ack" 2>>"$log") || return 1
+    [[ $ns =~ ^[1-9][0-9]*$ ]] || return 1
+    perf script -i "$directory/score.perf.data" -s "$collapse_script" \
+        > "$directory/score.collapsed" 2>>"$log" || return 1
+    sample_counts=$(awk '{count += $NF; if ($0 ~ /;erx_throughput/) entry += $NF}
+                         END {print count+0, entry+0}' "$directory/score.collapsed") || return 1
+    read -r samples entry_samples <<< "$sample_counts"
+    if (( samples == 0 )); then
+        printf 'No samples recorded\n' >> "$log"
+        return 1
+    fi
+    stats=$(perf report --stats -i "$directory/score.perf.data" 2>>"$log") || return 1
+    lost=$(awk '/cpu-clock:u stats:/ {event=1} event && /LOST_SAMPLES events:/ {count += $NF}
+                END {print count+0}' <<< "$stats") || return 1
+    awk -v ds="$dataset" -v dim="$dim" -v passes="$perf_repeats" -v n="$scored" -v pixels="$pixels" \
+        -v ns="$ns" -v samples="$samples" -v entry="$entry_samples" -v lost="$lost" 'BEGIN {
+            printf "%s,%s,%d,%.0f,%.0f,%.9f,%d,%d,%d,profiles/%s/%s/score.collapsed\n",
+                ds, dim, passes, passes*n, passes*n*pixels, ns/1e9, samples, entry, lost, ds, dim
+        }' >> "$profiles" || return 1
+    printf '  perf: %s samples, %s with an ERX entry frame, %s lost\n' "$samples" "$entry_samples" "$lost"
+}
 
 scan="$work/scan.bin"
 scores="$work/scores.bin"
@@ -123,14 +227,16 @@ for dataset_index in "${!datasets[@]}"; do
         projection=$dim
         [[ $dim != full ]] || projection=0
         target=${targets[dim_index]}
-        printf '\n[%s] 维数 %s，正在转换 %s\n' "$dataset" "$dim" "$source"
+        printf '\n[%s] Dimension %s: converting %s\n' "$dataset" "$dim" "$source"
         rm -f -- "$scan"
         "$build_dir/erx_convert_scan" "$source" "$scan" --dims "$projection" "${convert_options[@]}"
         IFS=' ' read -r lines pixels bands _ < "$scan"
         scored=$((lines - buffer + 1))
+        fastest_ns=0
         for ((round = 1; round <= repeats; ++round)); do
             ns=$(taskset -c "$cpu" "$build_dir/throughput/$target" "$scan" "$scores")
-            [[ $ns =~ ^[1-9][0-9]*$ ]] || die "$target 返回了无效的耗时 $ns"
+            [[ $ns =~ ^[1-9][0-9]*$ ]] || die "$target returned an invalid duration: $ns"
+            if (( fastest_ns == 0 || ns < fastest_ns )); then fastest_ns=$ns; fi
             awk -v ds="$dataset" -v dim="$dim" -v run="$round" -v reps="$repeats" \
                 -v bands="$bands" -v pixels="$pixels" -v n="$scored" -v ns="$ns" 'BEGIN {
                     lines = n*1e9/ns
@@ -138,14 +244,18 @@ for dataset_index in "${!datasets[@]}"; do
                     us_per_line = ns/n/1000
                     printf "%s,%s,%d,%d,%d,%d,%.0f,%s,%.3f,%.3f,%.3f\n",
                         ds, dim, run, bands, pixels, n, n*pixels, ns, lines, spectra, us_per_line
-                    printf "  %d/%d  %.2f us/行  %.0f 行/秒  %.0f 光谱/秒\n",
+                    printf "  %d/%d  %.2f us/line  %.0f lines/s  %.0f spectra/s\n",
                         run, reps, us_per_line, lines, spectra > "/dev/stderr"
                 }' >> "$runs"
         done
+        if $profile && ! record_profile "$dataset" "$dim" "$target" "$scored" "$pixels" "$fastest_ns"; then
+            printf '  perf failed; see %s/profiles/%s/%s/record.log\n' "$result_dir" "$dataset" "$dim" >&2
+            profile_failures=$((profile_failures + 1))
+        fi
     done
 done
 
-# 同一维数按轮累加场景的耗时、行数和光谱数，再取各轮中位数。
+# Sum each dimension's work and time across scenes per round before taking medians.
 awk -F, -v repeats="$repeats" '
 function collect(scope, dataset, dim, round, bands, pixels, lines, spectra, ns,    key) {
     key = scope SUBSEP dataset SUBSEP dim
@@ -186,4 +296,8 @@ END {
     }
 }' "$runs" > "$result_dir/summary.csv"
 
-printf '\n批量测速完成\n逐轮结果 %s\n汇总结果 %s\n' "$runs" "$result_dir/summary.csv"
+printf '\nBenchmark complete\nRuns: %s\nSummary: %s\n' "$runs" "$result_dir/summary.csv"
+if $profile; then
+    printf 'Profiles: %s\n' "$profiles"
+    (( profile_failures == 0 )) || die "$profile_failures perf recordings failed"
+fi

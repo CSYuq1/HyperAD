@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Trace Linux syscall durations for single-threaded ERX replays, separating scored windows from setup.
+set -euo pipefail
+export LC_ALL=C
+cd "$(dirname "$0")/../.."
+build=build/erx-perf
+dataset=all
+dims=5,20
+repeats=3
+lines=
+cpu=$(taskset -pc "$$" | sed -E 's/.*: ([0-9]+).*/\1/')
+die() { echo "$*" >&2; exit 1; }
+while (($#)); do
+    case $1 in
+        -h|--help) echo "Usage: $0 [--dataset NAME|all] [--dimensions 5,20,full] [--repeats N] [--lines N] [--cpu N] [--build-dir DIR]"; exit ;;
+        --dataset) dataset=${2:?} ;;
+        --dimensions) dims=${2:?} ;;
+        --repeats) repeats=${2:?} ;;
+        --lines) lines=${2:?} ;;
+        --cpu) cpu=${2:?} ;;
+        --build-dir) build=${2:?} ;;
+        *) die "Unknown option: $1" ;;
+    esac
+    shift 2
+done
+[[ $repeats =~ ^[1-9][0-9]*$ && $cpu =~ ^[0-9]+$ ]] || die "Invalid repeats or CPU"
+[[ $dims =~ ^(5|10|20|30|40|60|80|full)(,(5|10|20|30|40|60|80|full))*$ ]] || die "Invalid dimensions"
+options=(--normalise --buffer 99)
+if [[ $lines ]]; then
+    [[ $lines =~ ^[1-9][0-9]*$ && $lines -ge 99 ]] || die "Need at least 99 lines"
+    options+=(--lines "$lines")
+fi
+taskset -c "$cpu" true
+tracer=$(command -v strace || echo build/tools/strace)
+[[ -x $tracer ]] || die "Install strace (Fedora: sudo dnf install strace)"
+command -v gawk >/dev/null || die "Install gawk"
+"$tracer" --syscall-times=ns -o /dev/null true || die "Cannot trace child processes"
+IFS=, read -ra dimensions <<< "$dims"
+declare -A targets
+for dim in "${dimensions[@]}"; do
+    [[ ! -v targets[$dim] ]] || die "Duplicate dimension: $dim"
+    label=d$dim
+    [[ $dim != full ]] || label=full
+    targets[$dim]=erx_eigen_${label}_lto_on_native_on
+done
+manifest=scripts/benchmarks/erx_datasets.tsv
+awk -F '\t' -v name="$dataset" '!/^#/ && ($1==name || name=="all"){found=1} END{exit !found}' "$manifest" || die "Unknown dataset"
+cmake --build "$build" --parallel 4 --target erx_convert_scan "${targets[@]}"
+out="results/erx/$(TZ=Asia/Shanghai date +%F_%H-%M-%S)_${dataset}_syscall-latency"
+mkdir -p results/erx
+mkdir "$out"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+echo "Results: $PWD/$out"
+printf 'cpu=%s\ndimensions=%s\nrepeats=%s\nlines=%s\nbuild=%s\n' "$cpu" "$dims" "$repeats" "${lines:-full}" "$build" > "$out/settings.txt"
+"$tracer" -V >> "$out/settings.txt"
+echo 'dataset,dimension,phase,syscall,count,errors,total_us,mean_us,p50_us,p95_us,p99_us,max_us' > "$out/summary.partial.csv"
+while IFS=$'\t' read -r name source; do
+    [[ $name && $name != \#* ]] || continue
+    [[ $dataset == all || $dataset == "$name" ]] || continue
+    [[ $name =~ ^[A-Za-z0-9_-]+$ ]] || die "Invalid dataset name"
+    for dim in "${dimensions[@]}"; do
+        dir="$out/$name/$dim"
+        mkdir -p "$dir"
+        projection=$dim
+        [[ $dim != full ]] || projection=0
+        rm -f -- "$work/scan.bin"
+        "$build/erx_convert_scan" "$source" "$work/scan.bin" --dims "$projection" "${options[@]}"
+        taskset -c "$cpu" "$tracer" --syscall-times=ns -s 20 -o "$dir/trace.log" \
+            "$build/throughput/${targets[$dim]}" "$work/scan.bin" "$work/scores.bin" \
+            --repeat "$repeats" --trace-markers > /dev/null 2>"$dir/replay.log" ||
+            die "Trace failed: $dir/replay.log"
+        gawk -v scene="$name" -v dim="$dim" -v repeats="$repeats" -v calls="$dir/calls.csv" \
+            -f scripts/benchmarks/erx_syscall_latency.awk "$dir/trace.log" >> "$out/summary.partial.csv"
+    done
+done < "$manifest"
+mv "$out/summary.partial.csv" "$out/summary.csv"
+echo "Completed: $PWD/$out/summary.csv"

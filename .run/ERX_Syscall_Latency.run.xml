@@ -1,0 +1,14 @@
+<!-- Trace syscall latency for ERX scoring windows in the CLion terminal. -->
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="ERX Syscall Latency" type="ShConfigurationType">
+    <option name="SCRIPT_PATH" value="$PROJECT_DIR$/scripts/benchmarks/erx_syscall_latency.sh" />
+    <option name="SCRIPT_OPTIONS" value="--dimensions 5,20 --repeats 3" />
+    <option name="SCRIPT_WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <option name="INTERPRETER_PATH" value="/bin/bash" />
+    <option name="INTERPRETER_OPTIONS" value="" />
+    <option name="EXECUTE_IN_TERMINAL" value="true" />
+    <option name="EXECUTE_SCRIPT_FILE" value="true" />
+    <envs />
+    <method v="2" />
+  </configuration>
+</component>

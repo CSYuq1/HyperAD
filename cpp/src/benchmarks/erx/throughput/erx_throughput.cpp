@@ -67,9 +67,10 @@ int erx_throughput(int argc, char** argv)
 	try
 	{
 		constexpr auto usage =
-			"Usage: target scan.bin scores.bin [--progress] [--repeat N] [--perf-control COMMAND_FIFO ACK_FIFO]";
+			"Usage: target scan.bin scores.bin [--progress] [--repeat N] [--perf-control COMMAND_FIFO ACK_FIFO] [--trace-markers]";
 		if (argc < 3) throw std::invalid_argument(usage);
 		bool live = false;
+		bool trace_markers = false;
 		std::size_t repeats = 1;
 		std::ofstream perf_commands;
 		std::ifstream perf_ack;
@@ -77,6 +78,7 @@ int erx_throughput(int argc, char** argv)
 		{
 			const std::string_view flag = argv[i];
 			if (flag == "--progress") live = true;
+			else if (flag == "--trace-markers") trace_markers = true;
 			else if (flag == "--repeat" && i + 1 < argc)
 			{
 				const std::string_view value = argv[++i];
@@ -96,6 +98,7 @@ int erx_throughput(int argc, char** argv)
 			else throw std::invalid_argument(usage);
 		}
 		const bool sample = perf_commands.is_open();
+		if (trace_markers && (live || sample)) throw std::invalid_argument("Trace separately from progress and perf");
 		if (sample && live) throw std::invalid_argument("Profile without --progress");
 		std::ifstream file{argv[1], std::ios::binary}; // 文本头之后是权重与逐行光谱。
 		file.exceptions(std::ios::badbit | std::ios::failbit);
@@ -129,6 +132,8 @@ int erx_throughput(int argc, char** argv)
 				if (process(i)) throw std::runtime_error("Early output");
 
 			if (sample) set_perf_sampling(perf_commands, perf_ack, true);
+			// 让 strace 识别每轮正式检测的边界，标记写入位于计时区间外。
+			if (trace_markers) std::cerr << "ERX_SCORE_BEGIN\n";
 			for (auto first = warmup; first < lines;)
 			{
 				const auto count = std::min(block, lines - first);
@@ -146,6 +151,7 @@ int erx_throughput(int argc, char** argv)
 						<< " spectra/s\n";
 				}
 			}
+			if (trace_markers) std::cerr << "ERX_SCORE_END\n";
 			if (sample) set_perf_sampling(perf_commands, perf_ack, false);
 		}
 		std::ofstream result{argv[2], std::ios::binary}; // 验证结果在计时区间之外写盘。

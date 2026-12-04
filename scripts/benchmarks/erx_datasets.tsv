@@ -1,4 +1,4 @@
-# 数据集名称（Tab）相对于仓库根目录的输入路径
+# Dataset name<TAB>Input path relative to the repository root
 Beach	data/beach_dataset/beach_hsi.npy
 Synthetic	data/synthetic_dataset/synthetic_hsi.npy
 SNP	data/snp_dataset/snp_msi_float32.npy

@@ -72,14 +72,19 @@ selected implementation's mean latency on scored lines.
 In CLion, select **ERX Throughput - All Datasets** and click **Run**.
 The shared Shell Script configuration runs in the Terminal and uses the existing
 `build/erx-perf` CMake build. Set `--build-dir <configured-build>` in its script
-options to use another build. The script builds the selected targets before replay.
+options to use another build. The shared configuration also passes
+`--perf --perf-build-dir build/erx-perf-fp` to use the existing frame-pointer
+build for sampling. The script builds the selected targets before replay.
 
 This sweep uses the Eigen native/ThinLTO targets for dimensions
 5, 10, 20, 30, 40, 60, 80, and full spectrum. It takes five measurements per
 dataset and dimension from `scripts/benchmarks/erx_datasets.tsv`. Each scene
 starts with a fresh ERX background. The script keeps one converted scan at a
 time and binds the replay to the first available logical CPU by default.
-It saves `runs.csv` and `summary.csv` in a new `results/erx/batch_*/` directory.
+It saves `runs.csv` and `summary.csv` in a dated directory under `results/erx/`.
+The name uses Shanghai time followed by the scene selection, projection
+selection, scan length, number of repeats, and measurement type. For example,
+`2026-12-03_22-47-33_AVIRIS-NG_d20_full-scene_1-run_throughput-perf`.
 The terminal and CSVs report microseconds per scored line alongside throughput.
 Each round divides its total scoring time by its scored line count.
 The summary includes per-scene medians and across-scene medians computed from
@@ -91,6 +96,38 @@ configuration. Add `--cpu 4` to reuse the CPU from the Beach profiling run.
 ```bash
 bash scripts/benchmarks/erx_throughput_batch.sh --dimensions 5,20 --lines 110 --repeats 2
 ```
+
+Add `--perf` to collect a separate profile after the timed repeats for each
+dataset and dimension. Each recording reuses the converted scan and resets the
+detector before each pass. It enables sampling only for scored lines and
+targets about three seconds of scored work. Use `--perf-seconds` to change the
+target duration. `--perf-build-dir` selects binaries built with frame pointers.
+With only `--perf`, the script uses the throughput binary and DWARF unwinding.
+
+Find recordings and CLion snapshots under
+`profiles/<dataset>/<dimension>/score.perf.data` and `score.collapsed` in the
+batch result directory. `profiles.csv` reports the sample count, samples with
+an ERX entry frame, and lost samples. Open each `.collapsed` file with
+**Run | Open Profiler Snapshot**. Clear the profiling options in the CLion
+configuration for a throughput-only sweep.
+
+**Linux syscall latency.** Run **ERX Syscall Latency** in CLion for three
+replays per scene at dimensions 5 and 20. This requires GNU awk and strace
+with nanosecond output (Fedora packages `gawk` and `strace`). The script
+also accepts a local `build/tools/strace`. For a short check, run
+
+```bash
+bash scripts/benchmarks/erx_syscall_latency.sh --dataset AVIRIS-NG --dimensions 20 --lines 110 --repeats 2
+```
+
+Each timestamped syscall-latency directory under `results/erx/` contains
+`summary.csv` and per-case `trace.log`, `replay.log` and `calls.csv`.
+The single-threaded replay marks scoring after 98 warmup lines. Marker writes
+are excluded. The outside phase includes startup, input, warmup and teardown.
+Durations include blocking and tracing overhead. Use the throughput run for
+untraced performance. Percentiles use nearest ranks across calls from all
+replays. NONE means zero scoring calls and leaves latency fields empty.
+Small counts cannot establish tail latency. Incomplete batches keep a partial CSV.
 
 Use `erx_convert_scan` to prepare a replay without Python. It converts a
 three-dimensional C-order NumPy file or a paired ENVI header and raster to the
