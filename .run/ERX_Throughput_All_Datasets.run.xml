@@ -1,6 +1,6 @@
 <!-- Run the all-dataset ERX throughput sweep and perf sampling in the CLion Terminal. -->
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="ERX Throughput - All Datasets" type="ShConfigurationType">
+  <configuration default="false" name="ERX Throughput - All Datasets" type="ShConfigurationType" folderName="ERX 专项测试">
     <option name="SCRIPT_PATH" value="$PROJECT_DIR$/scripts/benchmarks/erx_throughput_batch.sh" />
     <option name="SCRIPT_OPTIONS" value="--perf --perf-build-dir build/erx-perf-fp" />
     <option name="SCRIPT_WORKING_DIRECTORY" value="$PROJECT_DIR$" />

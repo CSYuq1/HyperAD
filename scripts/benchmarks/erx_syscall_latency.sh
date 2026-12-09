@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# Trace Linux syscall durations for single-threaded ERX replays, separating scored windows from setup.
+# 使用 strace 统计系统调用延迟，分别汇总检测窗口内外的调用。
 set -euo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.."
-build=build/erx-perf
-dataset=all
-dims=5,20
-repeats=3
-lines=
+# 可直接修改默认值。命令行参数优先，ERX Run 会传入场景、行数和次数。
+build=build/erx-perf  # --build-dir：已配置的构建目录
+dataset=all          # --dataset：Beach、Synthetic、SNP、AVIRIS-NG 或 all
+dims=5,20            # --dimensions：逗号分隔，从 5,10,20,30,40,60,80,full 中选
+repeats=3            # --repeats：每组回放次数，填正整数
+lines=               # --lines：至少 99 行，含 98 行预热。留空或填 full 测完整场景
+# --cpu 可指定允许使用的逻辑 CPU 编号，默认取当前进程可用的第一个。
 cpu=$(taskset -pc "$$" | sed -E 's/.*: ([0-9]+).*/\1/')
 die() { echo "$*" >&2; exit 1; }
+# 解析参数。full 不向转换器传行数限制。
 while (($#)); do
     case $1 in
-        -h|--help) echo "Usage: $0 [--dataset NAME|all] [--dimensions 5,20,full] [--repeats N] [--lines N] [--cpu N] [--build-dir DIR]"; exit ;;
+        -h|--help) echo "Usage: $0 [--dataset NAME|all] [--dimensions 5,20,full] [--repeats N] [--lines N|full] [--cpu N] [--build-dir DIR]"; exit ;;
         --dataset) dataset=${2:?} ;;
         --dimensions) dims=${2:?} ;;
         --repeats) repeats=${2:?} ;;
@@ -26,16 +29,19 @@ done
 [[ $repeats =~ ^[1-9][0-9]*$ && $cpu =~ ^[0-9]+$ ]] || die "Invalid repeats or CPU"
 [[ $dims =~ ^(5|10|20|30|40|60|80|full)(,(5|10|20|30|40|60|80|full))*$ ]] || die "Invalid dimensions"
 options=(--normalise --buffer 99)
+[[ $lines != full ]] || lines=
 if [[ $lines ]]; then
     [[ $lines =~ ^[1-9][0-9]*$ && $lines -ge 99 ]] || die "Need at least 99 lines"
     options+=(--lines "$lines")
 fi
 taskset -c "$cpu" true
+# 优先使用系统 strace，找不到时使用项目构建目录中的本地版本。
 tracer=$(command -v strace || echo build/tools/strace)
 [[ -x $tracer ]] || die "Install strace (Fedora: sudo dnf install strace)"
 command -v gawk >/dev/null || die "Install gawk"
 "$tracer" --syscall-times=ns -o /dev/null true || die "Cannot trace child processes"
 IFS=, read -ra dimensions <<< "$dims"
+# 每个维度对应一个独立编译的 Eigen 可执行程序。
 declare -A targets
 for dim in "${dimensions[@]}"; do
     [[ ! -v targets[$dim] ]] || die "Duplicate dimension: $dim"
@@ -55,6 +61,7 @@ echo "Results: $PWD/$out"
 printf 'cpu=%s\ndimensions=%s\nrepeats=%s\nlines=%s\nbuild=%s\n' "$cpu" "$dims" "$repeats" "${lines:-full}" "$build" > "$out/settings.txt"
 "$tracer" -V >> "$out/settings.txt"
 echo 'dataset,dimension,phase,syscall,count,errors,total_us,mean_us,p50_us,p95_us,p99_us,max_us' > "$out/summary.partial.csv"
+# 逐个场景转换、回放并解析日志。全部成功后才将临时汇总改为正式文件。
 while IFS=$'\t' read -r name source; do
     [[ $name && $name != \#* ]] || continue
     [[ $dataset == all || $dataset == "$name" ]] || continue

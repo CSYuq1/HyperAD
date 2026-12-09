@@ -73,6 +73,7 @@ namespace hyperad::profile
 	// 行内中心化后用对称秩更新计算样本协方差，只使用下三角；首行直接初始化背景。
 	void Erx<>::update_background(Line line)
 	{
+		// 测本行均值、中心化、样本协方差和正则化，再初始化或更新背景统计。
 		ZoneNamed(zone, current != nullptr);
 		line_mean_ = line.rowwise().mean();
 		centered_  = line.colwise() - line_mean_;
@@ -94,6 +95,7 @@ namespace hyperad::profile
 	// 对背景再次加正则项，求解 L Z = X - mean，逐列二范数即为逐像素距离。
 	void Erx<>::score(Line line, std::span<double> output)
 	{
+		// 测从背景协方差复制和分解到分数写回，包含前代、二范数和可选标准化。
 		ZoneNamed(zone, current != nullptr);
 		line_cov_                    = covariance_;
 		line_cov_.diagonal().array() += ridge;
@@ -114,6 +116,7 @@ namespace hyperad::profile
 	// 本行先更新背景，第 buffer_len 行开始出分；预热结束后计数保持饱和。
 	bool Erx<>::consume(Line line, std::span<double> output)
 	{
+		// 测投影后或全波段直通后的处理，包含背景更新、预热判断和出分时的 score。
 		ZoneNamed(zone, current != nullptr);
 		update_background(line);
 		if (!seen_ || seen_ < config_.buffer_len) ++seen_;
@@ -125,6 +128,7 @@ namespace hyperad::profile
 	// 将调用方的连续像素映射为列向量；可选稀疏乘法写入预分配投影矩阵。
 	bool Erx<>::process_line(std::span<const double> input, std::span<double> output)
 	{
+		// 测整行检测，包含尺寸检查、输入映射、可选投影和 consume 子区间。
 		ZoneNamed(zone, current != nullptr);
 		if (input.size() != config_.pixels * config_.bands || output.size() != config_.pixels)
 			throw std::invalid_argument("Invalid ERX line or output shape");
@@ -134,6 +138,7 @@ namespace hyperad::profile
 			static_cast<Eigen::Index>(config_.pixels)
 		};
 		if (!config_.projection_dims) return consume(line, output);
+		// 只测稀疏乘法及投影结果写回。输入映射在此前完成，背景更新在此后调用。
 		{ ZoneNamedN(zoneProjection, "projection", current != nullptr); projected_.noalias() = projection_ * line; }
 		return consume(projected_, output);
 	}

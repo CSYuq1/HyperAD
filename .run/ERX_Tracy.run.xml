@@ -1,6 +1,6 @@
 <!-- Build, convert and replay a scene for Tracy without manual paths. -->
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="ERX Tracy" type="ShConfigurationType">
+  <configuration default="false" name="ERX Tracy" type="ShConfigurationType" folderName="ERX 专项测试">
     <option name="SCRIPT_PATH" value="$PROJECT_DIR$/scripts/benchmarks/erx_tracy.sh" />
     <option name="SCRIPT_OPTIONS" value="" />
     <option name="SCRIPT_WORKING_DIRECTORY" value="$PROJECT_DIR$" />

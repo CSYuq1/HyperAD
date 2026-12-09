@@ -1,4 +1,4 @@
-# Parse single-threaded strace -T logs and report nearest-rank percentiles in microseconds.
+# 从 strace 日志提取耗时，用开始和结束标记区分预热与正式检测。
 BEGIN { OFS=","; print "phase,replay,syscall,latency_us,error" > calls }
 function fail() { bad=1; print "Invalid trace at line " NR > "/dev/stderr"; exit 1 }
 /^write\(2, "ERX_SCORE_BEGIN\\n", 16\) += 16 / { if (active) fail(); active=1; round++; next }
@@ -16,6 +16,7 @@ function fail() { bad=1; print "Invalid trace at line " NR > "/dev/stderr"; exit
     errors[key]+=error
     scored+=active
 }
+# 仅统计完整的检测窗口。没有调用时报告零次，分位数留空。
 END {
     if (bad || active || round!=repeats) { print "Incomplete scoring windows" > "/dev/stderr"; exit 1 }
     if (!scored) print scene,dim,"scoring","NONE",0,0,0,"","","","",""

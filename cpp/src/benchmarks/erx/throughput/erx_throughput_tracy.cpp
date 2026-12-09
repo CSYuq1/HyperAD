@@ -10,6 +10,7 @@
 #include <limits>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #ifdef ERX_MANUAL
 #include "hyperad/erx/erx_baseline_tracy.hpp"
@@ -47,14 +48,16 @@ void report(const std::vector<Row>& rows, const std::vector<Column>& pixels, siz
 	summary.exceptions(std::ios::failbit | std::ios::badbit);
 	raw.open(prefix + ".rows.csv");
 	summary.open(prefix + ".summary.csv");
-	const size_t count = names.size();
+	const auto normalize = std::to_underlying(RowPhase::normalize);
 	raw << "replay,line";
-	for (size_t j = 0; j < count; ++j) if (j != 10 || normalized) raw << ',' << names[j] << "_ns";
+	for (size_t j = 0; j < names.size(); ++j)
+		if (j != normalize || normalized) raw << ',' << names[j] << "_ns";
 	raw << '\n';
 	for (size_t i = 0; i < rows.size(); ++i)
 	{
 		raw << i / per + 1 << ',' << warm + i % per + 1;
-		for (size_t j = 0; j < count; ++j) if (j != 10 || normalized) raw << ',' << rows[i][j];
+		for (size_t j = 0; j < names.size(); ++j)
+			if (j != normalize || normalized) raw << ',' << rows[i][j];
 		raw << '\n';
 	}
 	summary << "parent,zone,count,p50_us,p95_us,p99_us,max_us\n" << std::fixed << std::setprecision(3);
@@ -73,12 +76,21 @@ void report(const std::vector<Row>& rows, const std::vector<Column>& pixels, siz
 		for (size_t p : {50, 95, 99, 100}) summary << ',' << v[(v.size() * p - 1) / 100] / 1000.;
 		summary << '\n';
 	};
-	emit("replay", names[0], rows, 0);
-	emit(names[0], names[1], rows, 1);
-	for (size_t j = 11; j < count; ++j) emit(names[j == 11 ? 1 : j - 1], names[j], rows, j);
-	emit(names[14], column_names[0], pixels, 0);
-	emit(column_names[0], column_names[1], pixels, 1);
-	for (size_t j = 2; j <= 10; ++j) if (j != 10 || normalized) emit(names[0], names[j], rows, j);
+	const auto process_line = std::to_underlying(RowPhase::process_line);
+	const auto projection = std::to_underlying(RowPhase::projection);
+	const auto scale_and_add_to = std::to_underlying(RowPhase::scale_and_add_to);
+	const auto sparse_dense_run = std::to_underlying(RowPhase::sparse_dense_run);
+	const auto run_col = std::to_underlying(ColumnPhase::run_col);
+	const auto run_col_impl = std::to_underlying(ColumnPhase::run_col_impl);
+	emit("replay", names[process_line], rows, process_line);
+	emit(names[process_line], names[projection], rows, projection);
+	emit(names[projection], names[scale_and_add_to], rows, scale_and_add_to);
+	for (auto j = scale_and_add_to + 1; j <= sparse_dense_run; ++j)
+		emit(names[j - 1], names[j], rows, j);
+	emit(names[sparse_dense_run], column_names[run_col], pixels, run_col);
+	emit(column_names[run_col], column_names[run_col_impl], pixels, run_col_impl);
+	for (auto j = std::to_underlying(RowPhase::line_mean); j <= normalize; ++j)
+		if (j != normalize || normalized) emit(names[process_line], names[j], rows, j);
 	raw.close();
 	summary.close();
 }
@@ -153,6 +165,7 @@ int main(int argc, char** argv) try
 		current = nullptr;
 #endif
 #ifdef TRACY_ENABLE
+		// 标记一次完整回放的结束，便于在 Tracy 时间线上区分轮次。
 		FrameMark;
 #endif
 	}

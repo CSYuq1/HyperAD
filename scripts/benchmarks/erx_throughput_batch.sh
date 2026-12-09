@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run C++ throughput benchmarks and optionally record perf samples per scene and dimension.
+# 批量测吞吐量，可在正式计时结束后另跑一轮 perf。日常使用请打开 erx_run.sh。
 set -euo pipefail
 export LC_ALL=C
 
@@ -10,22 +10,26 @@ die() {
 
 repo=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
 cd "$repo"
-build_dir="$repo/build/erx-perf"
-manifest="$repo/scripts/benchmarks/erx_datasets.tsv"
-dimension_list=5,10,20,30,40,60,80,full
-repeats=5
-limit=
-cpu=
-buffer=99
-profile=false
-perf_build_dir=
-perf_seconds=3
-perf_frequency=999
+# 可直接修改默认值。命令行参数优先，ERX Run 会传入场景、行数和次数。
+build_dir="$repo/build/erx-perf"                 # --build-dir：已配置的构建目录
+manifest="$repo/scripts/benchmarks/erx_datasets.tsv" # --manifest：场景名和路径的 TSV 清单
+selected_dataset=all                             # --dataset：清单中的场景名或 all
+dimension_list=5,10,20,30,40,60,80,full          # --dimensions：从这些维度中选，用逗号分隔
+repeats=5                                       # --repeats：每组回放次数，填正整数
+limit=                                          # --lines：至少 99 行。留空或填 full 测完整场景
+cpu=                                            # --cpu：逻辑 CPU 编号，留空则自动选
+buffer=99                                       # 第 99 行起产生分数，前 98 行预热
+
+# perf 采样在正式吞吐量计时结束后单独执行。
+profile=false       # true 或传 --perf 开启采样
+perf_build_dir=     # --perf-build-dir：帧指针构建目录，填入即开启 perf。留空使用 DWARF
+perf_seconds=3      # --perf-seconds：目标采样时长，单位秒，填入即开启 perf
+perf_frequency=999  # 采样频率，单位 Hz
 
 while (( $# )); do
     case "$1" in
         --help)
-            printf '%s\n' "Usage: bash $0 [--build-dir DIR] [--manifest TSV] [--dimensions 5,20,full] [--repeats N] [--lines N] [--cpu N]" \
+            printf '%s\n' "Usage: bash $0 [--build-dir DIR] [--manifest TSV] [--dataset NAME|all] [--dimensions 5,20,full] [--repeats N] [--lines N] [--cpu N]" \
                 "       [--perf [--perf-build-dir DIR] [--perf-seconds SECONDS]]"
             exit
             ;;
@@ -33,11 +37,12 @@ while (( $# )); do
             profile=true
             shift
             ;;
-        --build-dir|--manifest|--dimensions|--repeats|--lines|--cpu|--perf-build-dir|--perf-seconds)
+        --build-dir|--manifest|--dataset|--dimensions|--repeats|--lines|--cpu|--perf-build-dir|--perf-seconds)
             (( $# >= 2 )) || die "Missing value for $1"
             case "$1" in
                 --build-dir) build_dir=$2 ;;
                 --manifest) manifest=$2 ;;
+                --dataset) selected_dataset=$2 ;;
                 --dimensions) dimension_list=$2 ;;
                 --repeats) repeats=$2 ;;
                 --lines) limit=$2 ;;
@@ -52,6 +57,7 @@ while (( $# )); do
 done
 
 [[ $repeats =~ ^[1-9][0-9]*$ ]] || die "--repeats must be a positive integer"
+[[ $limit != full ]] || limit=
 if [[ -n $limit ]]; then
     [[ $limit =~ ^[1-9][0-9]*$ ]] && (( limit >= buffer )) ||
         die "--lines must be at least $buffer"
@@ -79,11 +85,13 @@ if $profile; then
     fi
 fi
 
+# 先筛选所需场景，再检查源文件，单场景测试无需下载其他数据集。
 declare -A seen_datasets=()
 datasets=()
 inputs=()
 while IFS=$'\t' read -r dataset source || [[ -n $dataset ]]; do
     [[ -z $dataset || $dataset == \#* ]] && continue
+    [[ $selected_dataset == all || $dataset == "$selected_dataset" ]] || continue
     [[ $dataset =~ ^[A-Za-z0-9._-]+$ && $dataset != . && $dataset != .. &&
         -n $source && $source != *$'\t'* ]] ||
         die "Invalid manifest entry $dataset. Expected name<TAB>path."
@@ -99,11 +107,12 @@ while IFS=$'\t' read -r dataset source || [[ -n $dataset ]]; do
     datasets+=("$dataset")
     inputs+=("$source")
 done < "$manifest"
-(( ${#datasets[@]} > 0 )) || die "Empty dataset manifest $manifest"
+(( ${#datasets[@]} > 0 )) || die "No dataset $selected_dataset in $manifest"
 
 [[ $dimension_list =~ ^(5|10|20|30|40|60|80|full)(,(5|10|20|30|40|60|80|full))*$ ]] ||
     die "--dimensions accepts 5,10,20,30,40,60,80,full"
 IFS=, read -ra dimensions <<< "$dimension_list"
+# 将维度映射为 CMake 目标。full 表示直接使用全部原始波段。
 declare -A seen_dimensions=()
 targets=()
 for dim in "${dimensions[@]}"; do
@@ -114,6 +123,7 @@ for dim in "${dimensions[@]}"; do
     targets+=("erx_eigen_${label}_lto_on_native_on")
 done
 
+# 把不同回放绑定到同一逻辑 CPU，降低跨核调度造成的波动。
 if [[ -z $cpu ]]; then
     affinity=$(taskset -pc "$$")
     [[ $affinity =~ :[[:space:]]*([0-9]+) ]] || die "Cannot determine an available logical CPU"
@@ -147,6 +157,7 @@ repeat_label="${repeats}-runs"
 if (( repeats == 1 )); then repeat_label=1-run; fi
 measurement=throughput
 if $profile; then measurement=throughput-perf; fi
+# 每批结果独立保存，临时扫描文件在退出时自动清理。
 base_dir="$repo/results/erx/${stamp}_${scene_label}_${dimension_label}_${scan_label}_${repeat_label}_${measurement}"
 result_dir=$base_dir
 suffix=2
@@ -165,7 +176,10 @@ runs="$result_dir/runs.csv"
 printf 'dataset,dimension,round,raw_bands,pixels_per_line,scored_lines,scored_spectra,elapsed_ns,lines_per_s,spectra_per_s,mean_us_per_line\n' > "$runs"
 printf 'started_at=%s\nbuild_dir=%s\nbuild_type=%s\nbackend=eigen\nlto=on\nnative=on\ncpu=%s\ndimensions=%s\nrepeats=%s\nbuffer=%s\nseed=23\nline_limit=%s\n' \
     "$started_at" "$build_dir" "$build_type" "$cpu" "$dimension_list" "$repeats" "$buffer" "$limit" > "$result_dir/settings.txt"
-cp -- "$manifest" "$result_dir/datasets.tsv"
+# 结果目录仅记录真正参与本次实验的数据集。
+for i in "${!datasets[@]}"; do
+    printf "%s\t%s\n" "${datasets[i]}" "${inputs[i]}"
+done > "$result_dir/datasets.tsv"
 
 profile_failures=0
 if $profile; then
@@ -176,7 +190,7 @@ if $profile; then
         "$perf_build_dir" "$perf_frequency" "$call_graph" "$perf_seconds" >> "$result_dir/settings.txt"
 fi
 
-# Reuse the input for profiling after the unprofiled runs have been timed.
+# 同一份输入另跑 perf，利用 FIFO 控制采样窗口，排除读取和预热。
 record_profile() {
     local dataset=$1 dim=$2 target=$3 scored=$4 pixels=$5 fastest_ns=$6
     local directory="$result_dir/profiles/$dataset/$dim"
@@ -219,6 +233,7 @@ scores="$work/scores.bin"
 convert_options=(--normalise --buffer "$buffer")
 [[ -z $limit ]] || convert_options+=(--lines "$limit")
 
+# 逐场景、逐维度转换并回放。每次仅保留一个临时扫描文件。
 for dataset_index in "${!datasets[@]}"; do
     dataset=${datasets[dataset_index]}
     source=${inputs[dataset_index]}
@@ -255,7 +270,7 @@ for dataset_index in "${!datasets[@]}"; do
     done
 done
 
-# Sum each dimension's work and time across scenes per round before taking medians.
+# 先按轮次汇总每个维度的总工作量和总耗时，再取多轮中位数。
 awk -F, -v repeats="$repeats" '
 function collect(scope, dataset, dim, round, bands, pixels, lines, spectra, ns,    key) {
     key = scope SUBSEP dataset SUBSEP dim

@@ -4,6 +4,8 @@
 
 ## 一键启动
 
+CLion 选择 **ERX Run**，直接点击运行。默认打印 Beach 的函数耗时，单位微秒。需要调整时只改 `scripts/benchmarks/erx_run.sh` 顶部的 mode、dataset、lines、repeats。latency 和 tracy 使用当前构建的 ERX_DIM，throughput 使用全部八种维度，syscall 默认使用 5 和 20 维。下方是保留的专项入口。
+
 CLion 选择 **ERX Tracy**，或在仓库根目录执行 `scripts/benchmarks/erx_tracy.sh`。默认使用 Beach 前 512 行、固定维 Eigen 和一次回放。优先复用 cmake-build-llvm 的 ERX_DIM，可用 --build-dir 指定其他已配置目录。启动后 60 秒内用 Tracy 连接 127.0.0.1。
 
 ```bash
@@ -41,4 +43,4 @@ CLion 回放参数可填 Beach.bin timeline 1，工作目录选项目的 build/e
 - rx_threshold_tracy 复用 RX 合成回放，参数为波段数和行宽，例如 8 32。
 - erx_percentiles 单独汇总固定维 Eigen 各阶段的 P50、P95、P99，summary.csv 单位微秒，rows.csv 单位纳秒。预热排除，父阶段包括子阶段。逐像素探针会显著影响绝对延迟。
 
-Eigen 内部埋点由 instrument_eigen_tracy.cmake 写入构建树的私有副本。按行记录 projection、scaleAndAddTo、generic_product_impl::run、sparse_time_dense_product 和 sparse_time_dense_product_impl::run，按像素记录 runCol 与 runColImpl。只覆盖已标记的调用层。Eigen 源码结构变化导致定位失败时配置会停止。普通配置不加载这些规则。
+Eigen 内部埋点由 `cmake/dependencies/InstrumentEigenTracy.cmake` 写入构建树的私有副本。按行记录 projection、scaleAndAddTo、generic_product_impl::run、sparse_time_dense_product 和 sparse_time_dense_product_impl::run，按像素记录 runCol 与 runColImpl。只覆盖已标记的调用层。Eigen 源码结构变化导致定位失败时配置会停止。普通配置不加载这些规则。

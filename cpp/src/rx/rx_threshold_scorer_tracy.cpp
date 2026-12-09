@@ -73,6 +73,7 @@ namespace hyperad::rx
 	// 这里只核对因子的存储长度。调用方负责提供数值有效的 Cholesky 因子。
 	void Scorer::check_factor(CholeskyFactor factor) const
 	{
+		// 只测背景因子的尺寸校验，因子由调用方准备。
 		ZoneScoped;
 		if (factor.size() != bands_ * bands_)
 		{
@@ -83,6 +84,7 @@ namespace hyperad::rx
 	// 输入必须包含整数个光谱，且每个光谱都有一个对应的输出槽位。
 	void Scorer::check_line(Line line, CholeskyFactor factor, Decisions out) const
 	{
+		// 测整行输入和输出槽位的尺寸校验，包含 check_factor 子区间。
 		ZoneScoped;
 		check_factor(factor);
 		if (line.size() % bands_ != 0 || line.size() / bands_ != out.size())
@@ -94,6 +96,7 @@ namespace hyperad::rx
 	// 先校验单像素输入长度，再将判定和白化分量计数一并返回给基准校验。
 	Decision Scorer::score_pixel_checkpoint8(Spectrum spectrum, CholeskyFactor factor, float threshold)
 	{
+		// 测单像素校验和前代，每解完 8 个分量检查是否可以提前判定。
 		ZoneScoped;
 		check_factor(factor);
 		if (spectrum.size() != bands_)
@@ -106,6 +109,7 @@ namespace hyperad::rx
 	// 向完整标量内核传入已校验的整行数据，作为其他路径的判定参照。
 	void Scorer::score_line_scalar(Line line, CholeskyFactor factor, float threshold, Decisions out)
 	{
+		// 测整行校验及完整标量评分，每个像素都求解所有分量。
 		ZoneScoped;
 		check_line(line, factor, out);
 		score_line<0>(line, factor, threshold, out, scalar_scratch_);
@@ -114,6 +118,7 @@ namespace hyperad::rx
 	// 整行只做一次尺寸校验，之后对每个像素走每 8 个分量检查一次的路径。
 	void Scorer::score_line_checkpoint8(Line line, CholeskyFactor factor, float threshold, Decisions out)
 	{
+		// 测整行校验及逐像素的提前退出评分，每 8 个分量检查一次阈值。
 		ZoneScoped;
 		check_line(line, factor, out);
 		score_line<8>(line, factor, threshold, out, scalar_scratch_);
@@ -122,6 +127,7 @@ namespace hyperad::rx
 	// 对完整像素块并行展开前代求解，最后补齐余下像素的判定。
 	void Scorer::score_line_simd(Line line, CholeskyFactor factor, float threshold, Decisions out)
 	{
+		// 测整行校验、完整像素块的评分以及尾部标量评分，包含判定写回。
 		ZoneScoped;
 		check_line(line, factor, out);
 		const auto block_end = out.size() - out.size() % lanes; // 最后一个完整像素块之后的首个下标，同时是标量尾段起点。

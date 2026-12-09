@@ -1,0 +1,60 @@
+# 固定 Tracy 版本，并优先复用本地归档。
+set(HYPERAD_TRACY_VERSION 0.15.0)
+set(HYPERAD_TRACY_SHA256
+    3d57da54aa67d7875da1e8fecd0bd5957675cef73c27dd52bffb6ab8d290a5e6
+)
+set(tracy_archive
+    "https://codeload.github.com/wolfpld/tracy/tar.gz/refs/tags/v${HYPERAD_TRACY_VERSION}"
+)
+set(tracy_default OFF)
+foreach(
+    archive
+    IN
+    ITEMS
+        "${PROJECT_BINARY_DIR}/tracy.tar.gz"
+        "${PROJECT_SOURCE_DIR}/build/erx-tracy/tracy.tar.gz"
+)
+    if(EXISTS "${archive}")
+        set(tracy_archive "${archive}")
+        set(tracy_default ON)
+        break()
+    endif()
+endforeach()
+if(
+    FETCHCONTENT_SOURCE_DIR_TRACY
+    OR CMAKE_PROJECT_HyperAD_INCLUDE MATCHES "targets_tracy[.]cmake$"
+)
+    set(tracy_default ON)
+endif()
+option(HYPERAD_ENABLE_TRACY "Expose Tracy profiling targets" ${tracy_default})
+
+if(HYPERAD_ENABLE_TRACY AND HYPERAD_BUILD_BENCHMARKS)
+    if(NOT ERX_DIM IN_LIST HYPERAD_DIMENSIONS)
+        message(FATAL_ERROR "ERX_DIM must be one of: ${HYPERAD_DIMENSIONS}")
+    endif()
+    set(TRACY_ENABLE ON)
+    set(TRACY_STATIC ON)
+    set(TRACY_ONLY_LOCALHOST ON)
+    set(TRACY_NO_BROADCAST ON)
+    set(TRACY_NO_SAMPLING ON)
+    set(TRACY_NO_SYSTEM_TRACING ON)
+    set(TRACY_NO_CONTEXT_SWITCH ON)
+    set(TRACY_NO_CALLSTACK ON)
+    FetchContent_Declare(
+        tracy
+        URL "${tracy_archive}"
+        URL_HASH "SHA256=${HYPERAD_TRACY_SHA256}"
+    )
+    FetchContent_MakeAvailable(tracy)
+    set_property(DIRECTORY "${tracy_SOURCE_DIR}" PROPERTY EXCLUDE_FROM_ALL TRUE)
+
+    # 深层探针只写构建树，普通 Eigen 目标保持原始头文件。
+    set(EIGEN_ROOT "${eigen_SOURCE_DIR}")
+    include("${CMAKE_CURRENT_LIST_DIR}/InstrumentEigenTracy.cmake")
+    add_library(HyperAD::EigenTracy INTERFACE IMPORTED)
+    target_include_directories(
+        HyperAD::EigenTracy
+        SYSTEM
+        INTERFACE "${PROJECT_BINARY_DIR}/instrumented"
+    )
+endif()

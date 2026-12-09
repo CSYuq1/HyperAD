@@ -24,11 +24,13 @@ build/         Local CMake build output
 
 C++ directory and dependency rules are in [AGENTS.md](AGENTS.md).
 
-The root CMakeLists.txt owns the C++ standard, libraries, dependency revisions and build options.
+The root CMakeLists.txt loads project options and pinned dependencies from `cmake/`. Libraries are declared next to their implementations.
 Eigen is pinned to the revision verified against the sparse projection hooks. Tracy is optional.
 Use `-DHYPERAD_ENABLE_TRACY=ON` for profiling or `OFF` to skip it. See [Tracy setup](cpp/README_tracy.md).
 Use `-DBUILD_TESTING=OFF` to omit tests or `-DHYPERAD_BUILD_BENCHMARKS=OFF` to omit all benchmarks.
 The default build still excludes performance executables.
+The shared presets are `debug` and `release`. Use `cmake --preset debug`,
+`cmake --build --preset debug` and `ctest --preset debug` for a Debug build.
 For a first build without network access, pass
 `-DFETCHCONTENT_SOURCE_DIR_EIGEN=/path/to/eigen` with an existing Eigen checkout.
 In CLion, reload CMake, select **All Tests** (CTest) and click Run.
@@ -43,14 +45,17 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-The synchronous ERX implementation is in `cpp/src/erx/eigen_erx_detector.cpp`.
+`cpp/src/erx/eigen/` contains the Eigen detector implementation.
+`cpp/src/erx/baseline/` contains the fixed-dimension and runtime handwritten baselines.
+Each `_tracy.cpp` file sits beside its corresponding implementation.
 Use `hyperad::Erx<>` from `hyperad/erx/eigen_erx_detector.hpp` with one input and one score
 buffer per line. `Erx<D>` checks the configured dimension and uses the same
 Eigen kernels. The handwritten runtime and fixed-dimension baselines share
 `cpp/include/hyperad/erx/erx_baseline.hpp`. Both backends use `ErxConfig`.
 The fixed-dimension Eigen kernel used in throughput experiments is defined
-alongside the Eigen detector. Correctness tests live in `cpp/src/tests/` and
-performance executables live in `cpp/src/benchmarks/`. CMake generates their entry points.
+in the Eigen detector header. Correctness tests live in `cpp/src/tests/` and
+ERX performance experiments live in `cpp/src/benchmarks/erx/`. CMake generates the test
+and standard replay entry points.
 
 ![ERX 逐行检测流程，含背景更新、预热判断和马氏距离评分](doc/erx_flow.png)
 
@@ -196,13 +201,113 @@ the feature dimension into the matrix or array type. Full-spectrum kernels
 read the band count at runtime. SNP has 13 bands, so projections above 13
 expand the spectrum. Leave global CPU/LTO flags unset for this comparison.
 
+### Eigen OpenMP throughput
+
+Enable OpenMP in the Release build to expose the experimental Eigen targets.
+The compiler needs a C++ OpenMP runtime.
+
+```bash
+cmake --preset release -DHYPERAD_ERX_ENABLE_OPENMP=ON
+cmake --build --preset release --target erx_convert_scan \
+    erx_eigen_d20_lto_off_native_on erx_eigen_openmp_d20_lto_off_native_on
+dir=build/presets/release
+"$dir/erx_convert_scan" data/beach_dataset/beach_hsi.npy "$dir/beach-d20.bin" \
+    --dims 20 --normalise --buffer 99 --lines 512
+for threads in 1 2 4; do
+    OMP_DYNAMIC=FALSE OMP_NUM_THREADS="$threads" \
+        "$dir/throughput/erx_eigen_openmp_d20_lto_off_native_on" \
+        "$dir/beach-d20.bin" "$dir/scores-$threads.bin" --repeat 10
+done
+```
+
+Compare the total scored nanoseconds across runs of the same binary and input.
+Use direct replay with multiple CPUs available. The batch scripts pin to one CPU
+by default. OpenMP sets the thread budget, and Eigen decides which operations
+and input sizes use worker threads. The Beach D20 smoke test showed only one
+process thread with `OMP_NUM_THREADS=4`, so check worker activity before
+interpreting a throughput difference. Other projections and full spectrum
+use targets such as `erx_eigen_openmp_d5_lto_off_native_on` and
+`erx_eigen_openmp_full_lto_off_native_on`.
+
+### Eigen SIMD disassembly
+
+```bash
+cmake --preset release -DHYPERAD_ERX_ANALYZE_SIMD=ON
+cmake --build --preset release --target erx_simd_analysis
+```
+
+The `erx_simd_analysis` target uses GNU or LLVM `objdump` to generate demangled
+disassembly in `build/presets/release/simd/Release/`. Compare the `native_off`
+and `native_on` binaries with LTO off. The Release preset also writes
+`compile_commands.json` to the build directory for checking the compiler flags.
+The default replay uses D20. Pass `-DHYPERAD_ERX_SIMD_DIM=full` or a supported
+projection dimension when configuring the build to analyze another Eigen kernel.
+
+### ERX vectorization diagnostics
+
+ERX builds automatically report optimization decisions in every build type.
+This covers the ERX library, replay, throughput, and Tracy targets. The build
+type still sets the optimization level. Use Release to study the optimized
+kernel. Debug may have little vectorization information when the optimizer
+does not run a pass.
+
+GCC uses `-fopt-info-vec-loop-inline-all` for vectorization, loop optimization,
+and inlining remarks, and `-fdump-tree-vect-details` for detailed vectorizer
+analysis. Clang reports successful and missed transformations and analysis for
+loop vectorization, SLP, loop unrolling, and inlining using `-Rpass`,
+`-Rpass-missed`, and `-Rpass-analysis`. The same pass filter applies to the
+optimization records. `-g` provides source locations. Linux LTO executables
+also report optimization decisions made during linking.
+[GCC developer options](https://gcc.gnu.org/onlinedocs/gcc/Developer-Options.html) ·
+[Clang optimization reports](https://clang.llvm.org/docs/UsersManual.html#options-to-emit-optimization-reports)
+
+In CLion, use the existing profile and build the ERX target you want to inspect.
+To capture the build output from a terminal, run the following from the repository root.
+
+```bash
+set -o pipefail
+dir=build/presets/release
+cmake --preset release &&
+    cmake --build --preset release --target erx_eigen_d20_lto_on_native_on 2>&1 |
+    tee "$dir/vectorization.log"
+```
+
+Add `--clean-first` to the build command to capture all compilations again. An
+incremental build reports only rebuilt commands. `tee` preserves the raw output,
+and Bash `pipefail` propagates build failure even when the log was written.
+Look for GCC `*.vect` and Clang `*.opt.yaml` beside the object files. With LTO,
+also check `$dir/throughput/` for GCC `*.ltrans*.vect` or Clang `*-opt.ld.yaml*`.
+
+| What to inspect | Search with `rg -in 'PATTERN' "$dir/vectorization.log"` |
+| --- | --- |
+| Successful transformations | `optimized:.*vectoriz\|vectorized loop\|SLP vectorized with` |
+| Missed transformations | `missed:\|not vectorized\|cannot (SLP )?vectorize\|failed` |
+| Widths | `(16\|32\|64) byte vectors\|vectorization width:\|VF[:=]` |
+| Dependencies and control flow | `dependen\|alias\|reorder\|control flow\|branch` |
+| Memory access and cost | `stride\|strided\|gather\|scatter\|non.?consecutive\|not profitable\|not beneficial\|cost model\|too small` |
+| ERX and Eigen locations | `cpp/(src/erx\|include/hyperad/erx\|src/benchmarks/erx)/\|/Eigen/src/` |
+
+Clang's loop width is a lane count. For `double`, widths 2, 4, and 8 correspond
+to 128, 256, and 512 bits.
+The interleave count is separate. GCC reports many widths in bytes.
+
+Loop diagnostics explain how the compiler transforms iterations. SLP diagnostics
+explain how it groups operations within a basic block. Eigen's Packet Math also
+expresses SIMD directly, and those operations can survive when the compiler
+reports a missed loop transformation. Inspect the actual profiled symbol with
+`objdump -d -C "$dir/throughput/erx_eigen_d20_lto_on_native_on"` or CLion's assembly
+view. Check XMM/YMM/ZMM register widths together with the opcode. For example,
+`vaddpd` operates on packed doubles, `vaddsd` operates on a scalar double, and
+`vfmadd*pd` is packed FMA. Look for scalar or masked tails and scalar work inside
+the hot loop. Use the runtime profile to rank candidates. Report counts are
+static compiler decisions, and vector width alone cannot establish speedup.
+
 ### Profile a throughput target on Linux
 
 In CLion, create a **CMake Application** configuration for the executable
 you want to profile, for example `erx_eigen_d20_lto_on_native_on`. Set the
 arguments to `scan.bin scores.bin --repeat 50`, using a replay file with the
-matching dimension. Keep the optimization flags of the throughput build and
-add debug information with `-g`. Each repeat starts with a fresh detector and
+matching dimension. Each repeat starts with a fresh detector and
 reuses the loaded scan. The executable prints the sum of the scored times.
 
 For a recording limited to scored lines, use `perf record` with profiling

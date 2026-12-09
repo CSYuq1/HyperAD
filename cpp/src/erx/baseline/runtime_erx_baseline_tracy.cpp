@@ -28,7 +28,8 @@ namespace hyperad::profile::baseline
 		// 用本行的总体标准差原地标准化；完全相同的零距离会得到 NaN。
 		void normalise(std::span<double> scores)
 		{
-		ZoneNamed(zone, recording);
+			// 测本行分数的均值、总体标准差以及原地标准化。
+			ZoneNamed(zone, recording);
 			const double mean = std::accumulate(scores.begin(), scores.end(), 0.0) / scores.size();  // 标准化前本行所有像素距离的算术平均值。
 			double sum = 0;  // 所有像素距离对本行均值的离差平方和。
 			// value 引用一个像素的距离；先中心化，统计平方和后再统一缩放。
@@ -87,11 +88,13 @@ namespace hyperad::profile::baseline
 	// 按像素读取连续波段，只对每个投影分量的非零权重做乘加。
 	std::span<const double> Erx<>::project(std::span<const double> input)
 	{
+		// 测整行投影，包含所有 project_pixel 子区间。全波段直通时只执行判断和返回。
 		ZoneNamed(zone, recording);
 		if (!config_.projection_dims) return input;
 		for (std::size_t p = 0; p < config_.pixels; ++p)
 		{
 			// p 是行内像素号；i 是输出分量号，k 是该分量非零权重的存储下标。
+			// 每个像素记录一次，覆盖读取其光谱、计算所有投影分量的稀疏点积以及写回。
 			ZoneNamedN(pixelZone, "project_pixel", recording);
 			auto spectrum = input.subspan(p * config_.bands, config_.bands);  // 借用当前像素连续的输入波段，生命周期限于本次评分或投影。
 			for (std::size_t i = 0; i < dims_; ++i)
@@ -108,6 +111,7 @@ namespace hyperad::profile::baseline
 	// 用行均值中心化后累加下三角，以 pixels-1 归一化，加入正则项再做 EMA。
 	void Erx<>::update_background(std::span<const double> line)
 	{
+		// 测本行各分量的均值、下三角样本协方差及正则化，再初始化或更新背景。
 		ZoneNamed(zone, recording);
 		// line 按像素优先排列；p 是像素号，i、j 是有效分量，协方差只需 j ≤ i 的部分。
 		std::fill(line_mean_.begin(), line_mean_.end(), 0);
@@ -145,6 +149,7 @@ namespace hyperad::profile::baseline
 	// i、j 指向因子的行和列，k 遍历两行中已经求出的公共前缀 [0,j)。
 	void Erx<>::factorise()
 	{
+		// 测对背景协方差加对角正则项，以及下三角 Cholesky 因子的计算。
 		ZoneNamed(zone, recording);
 		for (std::size_t i = 0; i < dims_; ++i)
 		{
@@ -164,6 +169,7 @@ namespace hyperad::profile::baseline
 	// 对像素 p 前代：i 是正在求解的分量，j 遍历已求出的分量；output[p] 接收完整距离。
 	void Erx<>::score(std::span<const double> line, std::span<double> output)
 	{
+		// 测整行像素的中心化、前代、平方和与开方，直到写完马氏距离。
 		ZoneNamed(zone, recording);
 		for (std::size_t p = 0; p < config_.pixels; ++p)
 		{
@@ -182,6 +188,7 @@ namespace hyperad::profile::baseline
 	// 先检查两个缓冲区的长度，再消费本行；计数在完成预热后饱和。
 	bool Erx<>::process_line(std::span<const double> input, std::span<double> output)
 	{
+		// 测整行检测，包含尺寸检查、投影、背景更新、预热判断、分解、评分和可选标准化。
 		ZoneNamed(zone, recording);
 		if (input.size() != input_size_ || output.size() != config_.pixels)
 			throw std::invalid_argument("Invalid ERX line or output shape");

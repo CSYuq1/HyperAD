@@ -2,10 +2,13 @@
 
 add_custom_target(erx_throughput_all)
 set(driver "${CMAKE_CURRENT_BINARY_DIR}/throughput_driver.cpp")
-file(GENERATE OUTPUT "${driver}" CONTENT
-"int erx_throughput(int, char**);
+file(
+    GENERATE OUTPUT "${driver}"
+    CONTENT
+        "int erx_throughput(int, char**);
 int main(int argc, char** argv) { return erx_throughput(argc, argv); }
-")
+"
+)
 
 function(add_erx_throughput backend dimension lto native)
     set(label d${dimension})
@@ -17,23 +20,41 @@ function(add_erx_throughput backend dimension lto native)
     add_executable(${target} EXCLUDE_FROM_ALL "${driver}" erx_throughput.cpp)
     target_link_libraries(${target} PRIVATE HyperAD::Headers)
     target_compile_definitions(${target} PRIVATE ERX_DIMENSION=${dimension})
-    if(backend STREQUAL "eigen")
+    if(backend STREQUAL "eigen" OR backend STREQUAL "eigen_openmp")
         target_link_libraries(${target} PRIVATE Eigen3::Eigen)
         target_compile_definitions(${target} PRIVATE ERX_USE_EIGEN)
         if(dimension EQUAL 0)
-            target_sources(${target} PRIVATE ../../../erx/eigen_erx_detector.cpp)
+            target_sources(
+                ${target}
+                PRIVATE ../../../erx/eigen/eigen_erx_detector.cpp
+            )
         endif()
     elseif(dimension EQUAL 0)
-        target_sources(${target} PRIVATE ../../../erx/runtime_erx_baseline.cpp)
+        target_sources(
+            ${target}
+            PRIVATE ../../../erx/baseline/runtime_erx_baseline.cpp
+        )
     elseif(dimension EQUAL 5)
-        target_sources(${target} PRIVATE ../../../erx/fixed_erx_baseline.cpp)
+        target_sources(
+            ${target}
+            PRIVATE ../../../erx/baseline/fixed_erx_baseline.cpp
+        )
     endif()
     if(native)
         target_link_libraries(${target} PRIVATE HyperAD::Native)
     endif()
-    set_target_properties(${target} PROPERTIES INTERPROCEDURAL_OPTIMIZATION ${lto}
-        RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/throughput")
-    add_dependencies(erx_throughput_all ${target})
+    set_target_properties(
+        ${target}
+        PROPERTIES
+            INTERPROCEDURAL_OPTIMIZATION ${lto}
+            RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/throughput"
+    )
+    if(backend STREQUAL "eigen_openmp")
+        target_link_libraries(${target} PRIVATE OpenMP::OpenMP_CXX)
+    else()
+        add_dependencies(erx_throughput_all ${target})
+    endif()
+    hyperad_enable_vectorization_report(${target})
 endfunction()
 
 foreach(backend IN ITEMS eigen manual)
@@ -45,3 +66,11 @@ foreach(backend IN ITEMS eigen manual)
         endforeach()
     endforeach()
 endforeach()
+
+if(HYPERAD_ERX_ENABLE_OPENMP)
+    find_package(OpenMP REQUIRED COMPONENTS CXX)
+    # 与现有的 native_on、lto_off 目标配对，只为实验目标加入 OpenMP。
+    foreach(dimension IN ITEMS ${HYPERAD_DIMENSIONS} full)
+        add_erx_throughput(eigen_openmp ${dimension} off on)
+    endforeach()
+endif()

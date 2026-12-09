@@ -4,14 +4,25 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 #ifdef TRACY_ENABLE
 #include <tracy/Tracy.hpp>
 #endif
 namespace hyperad::profile {
 using Clock = std::chrono::steady_clock;
+// 槽位顺序也是逐行 CSV 的列顺序，标签沿用已有的输出格式。
+enum class RowPhase : std::size_t
+{
+	process_line, projection, line_mean, center_line, rank_update,
+	update_background, llt_compute, center_background, solve_in_place, norm, normalize,
+	scale_and_add_to, product_run, sparse_dense_product, sparse_dense_run, count
+};
+enum class ColumnPhase : std::size_t { run_col, run_col_impl, count };
+
 inline constexpr std::array names{
 	"process_line", "projection", "line_mean", "center_line", "rankUpdate",
 	"update_background", "LLT_compute", "center_background", "solveInPlace", "norm", "normalize",
@@ -19,33 +30,35 @@ inline constexpr std::array names{
 	"sparse_time_dense_product_impl::run"
 };
 inline constexpr std::array column_names{"runCol", "runColImpl"};
-using Column           = std::array<long long, 2>;
+static_assert(names.size() == std::to_underlying(RowPhase::count));
+static_assert(column_names.size() == std::to_underlying(ColumnPhase::count));
+using Column           = std::array<long long, column_names.size()>;
 inline thread_local Column* columns = nullptr;
 using Row              = std::array<long long, names.size()>;
 inline thread_local Row* current    = nullptr;
-#ifdef TRACY_ENABLE
-#define ERX_HOOK(i) ZoneNamedN(zone, ::hyperad::profile::names[i], ::hyperad::profile::current != nullptr)
-#else
-// Each scope records inclusive elapsed time into a preallocated slot.
+#ifndef TRACY_ENABLE
+// 分位数模式在作用域结束时将总耗时写入对应的预分配槽位。
 struct Timer
 {
-	long long*        slot;
-	Clock::time_point start = Clock::now();
+	explicit Timer(RowPhase phase)
+		: slot(current ? &(*current)[std::to_underlying(phase)] : nullptr)
+	{
+	}
+
+	Timer(ColumnPhase phase, std::size_t column)
+		: slot(current ? &columns[column][std::to_underlying(phase)] : nullptr)
+	{
+	}
 
 	~Timer()
 	{
 		if (slot) *slot = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
 	}
-};
 
-#define ERX_HOOK(i) ::hyperad::profile::Timer timer{::hyperad::profile::current ? &(*::hyperad::profile::current)[i] : nullptr}
-#endif
-// These hooks are expanded only in the private SparseDenseProduct.h.
-#define ERX_LINE_ZONE(i) ERX_HOOK(i)
-#ifdef TRACY_ENABLE
-#define ERX_COL_ZONE(i,c) ZoneNamedN(column_zone, ::hyperad::profile::column_names[i], ::hyperad::profile::current != nullptr)
-#else
-#define ERX_COL_ZONE(i,c) ::hyperad::profile::Timer column_timer{::hyperad::profile::current ? &::hyperad::profile::columns[c][i] : nullptr}
+private:
+	long long*        slot;
+	Clock::time_point start = Clock::now();
+};
 #endif
 } // namespace hyperad::profile
 #include <Eigen/Cholesky>
@@ -140,33 +153,65 @@ class FixedEigenErx
 		// 处理连续的像素光谱，预热完成后写出逐像素马氏距离。
 		bool process_line(std::span<const double> input, std::span<double> output)
 		{
-			ERX_HOOK(0);
+			// 整行检测的总耗时，从尺寸检查到写完分数并返回，包含下面各子区间。
+			// 回放器在预热结束后才启用记录，读文件和构造检测器在区间外。
+#ifdef TRACY_ENABLE
+			ZoneNamedN(zone, "process_line", ::hyperad::profile::current != nullptr);
+#else
+			Timer timer{RowPhase::process_line};
+#endif
 			const Eigen::Index pixels = config_.pixels; // 当前行包含的像素数。
 			if (input.size() != config_.pixels * config_.bands || output.size() != config_.pixels)
 				throw std::invalid_argument("Invalid ERX line size");
 			{
-				ERX_HOOK(1);
+				// 测输入映射和整行稀疏随机投影，结束时 projected_ 已写完。
+				// 包含 Eigen 内部的乘法分派和逐像素计算。
+#ifdef TRACY_ENABLE
+				ZoneNamedN(zone, "projection", ::hyperad::profile::current != nullptr);
+#else
+				Timer timer{RowPhase::projection};
+#endif
 				projected_.noalias() = projection_ * Eigen::Map<const Eigen::MatrixXd>{
 					                       input.data(), static_cast<Eigen::Index>(config_.bands), pixels
 				                       };
 			}
 			Mean line_mean;
 			{
-				ERX_HOOK(2);
+				// 测本行各投影分量跨像素求均值，结果写入 line_mean。
+#ifdef TRACY_ENABLE
+				ZoneNamedN(zone, "line_mean", ::hyperad::profile::current != nullptr);
+#else
+				Timer timer{RowPhase::line_mean};
+#endif
 				line_mean = projected_.rowwise().mean();
 			}
 			{
-				ERX_HOOK(3);
+				// 测每个像素减去本行均值，生成用于估计样本协方差的中心化矩阵。
+#ifdef TRACY_ENABLE
+				ZoneNamedN(zone, "center_line", ::hyperad::profile::current != nullptr);
+#else
+				Timer timer{RowPhase::center_line};
+#endif
 				centered_ = projected_.colwise() - line_mean;
 			}
 			{
-				ERX_HOOK(4);
+				// 测协方差工作区清零和下三角秩更新，包含按像素数减一做样本协方差缩放。
+#ifdef TRACY_ENABLE
+				ZoneNamedN(zone, "rankUpdate", ::hyperad::profile::current != nullptr);
+#else
+				Timer timer{RowPhase::rank_update};
+#endif
 				line_cov_.setZero();
 				line_cov_.template selfadjointView<Eigen::Lower>().rankUpdate(centered_, 1.0 / (pixels - 1));
 			}
 			constexpr double ridge = 1e-5;
 			{
-				ERX_HOOK(5);
+				// 测样本协方差对角正则化、已处理行计数，以及背景均值和协方差的初始化或指数滑动更新。
+#ifdef TRACY_ENABLE
+				ZoneNamedN(zone, "update_background", ::hyperad::profile::current != nullptr);
+#else
+				Timer timer{RowPhase::update_background};
+#endif
 				line_cov_.diagonal().array() += ridge;
 				if (seen_++ == 0)
 				{
@@ -181,28 +226,53 @@ class FixedEigenErx
 			}
 			if (seen_ < config_.buffer_len) return false;
 			{
-				ERX_HOOK(6);
+				// 测复制背景协方差、加对角正则项、Cholesky 分解和返回状态检查。
+#ifdef TRACY_ENABLE
+				ZoneNamedN(zone, "LLT_compute", ::hyperad::profile::current != nullptr);
+#else
+				Timer timer{RowPhase::llt_compute};
+#endif
 				line_cov_                    = covariance_;
 				line_cov_.diagonal().array() += ridge;
 				factor_.compute(line_cov_);
 				if (factor_.info() != Eigen::Success) throw std::domain_error("ERX Cholesky failed");
 			}
 			{
-				ERX_HOOK(7);
+				// 测各像素减去更新后的背景均值，为评分准备右端项。
+#ifdef TRACY_ENABLE
+				ZoneNamedN(zone, "center_background", ::hyperad::profile::current != nullptr);
+#else
+				Timer timer{RowPhase::center_background};
+#endif
 				centered_ = projected_.colwise() - mean_;
 			}
 			{
-				ERX_HOOK(8);
+				// 测下三角前代求解，将中心化数据原地替换为白化结果。
+#ifdef TRACY_ENABLE
+				ZoneNamedN(zone, "solveInPlace", ::hyperad::profile::current != nullptr);
+#else
+				Timer timer{RowPhase::solve_in_place};
+#endif
 				factor_.matrixL().solveInPlace(centered_);
 			}
 			Eigen::Map<Eigen::RowVectorXd> scores{output.data(), pixels};
 			{
-				ERX_HOOK(9);
+				// 测各白化像素的二范数，并将马氏距离写入输出缓冲区。
+#ifdef TRACY_ENABLE
+				ZoneNamedN(zone, "norm", ::hyperad::profile::current != nullptr);
+#else
+				Timer timer{RowPhase::norm};
+#endif
 				scores = centered_.colwise().norm();
 			}
 			if (config_.normalise_md)
 			{
-				ERX_HOOK(10);
+				// 仅在启用标准化时记录。测本行分数减均值、求总体标准差和原地缩放。
+#ifdef TRACY_ENABLE
+				ZoneNamedN(zone, "normalize", ::hyperad::profile::current != nullptr);
+#else
+				Timer timer{RowPhase::normalize};
+#endif
 				scores.array() -= scores.mean();
 				scores         /= std::sqrt(scores.squaredNorm() / pixels);
 			}
@@ -210,6 +280,3 @@ class FixedEigenErx
 		}
 };
 } // namespace hyperad::profile::detail
-#undef ERX_HOOK
-#undef ERX_LINE_ZONE
-#undef ERX_COL_ZONE
