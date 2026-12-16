@@ -13,6 +13,7 @@ cd "$repo"
 # 可直接修改默认值。命令行参数优先，ERX Run 会传入场景、行数和次数。
 build_dir="$repo/build/erx-perf"                 # --build-dir：已配置的构建目录
 manifest="$repo/scripts/benchmarks/erx_datasets.tsv" # --manifest：场景名和路径的 TSV 清单
+backend=eigen                                   # --backend：eigen、aot 或 aot_pixel
 selected_dataset=all                             # --dataset：清单中的场景名或 all
 dimension_list=5,10,20,30,40,60,80,full          # --dimensions：从这些维度中选，用逗号分隔
 repeats=5                                       # --repeats：每组回放次数，填正整数
@@ -30,7 +31,7 @@ perf_frequency=997  # 采样频率，单位 Hz
 while (( $# )); do
     case "$1" in
         --help)
-            printf '%s\n' "Usage: bash $0 [--build-dir DIR] [--manifest TSV] [--dataset NAME|all] [--dimensions 5,20,full] [--repeats N] [--lines N] [--cpu N]" \
+            printf '%s\n' "Usage: bash $0 [--build-dir DIR] [--backend eigen|aot|aot_pixel] [--manifest TSV] [--dataset NAME|all] [--dimensions 5,20,full] [--repeats N] [--lines N] [--cpu N]" \
                 "       [--perf | --hotspots] [--perf-build-dir DIR] [--perf-seconds SECONDS] [--perf-frequency HZ]"
             exit
             ;;
@@ -43,9 +44,10 @@ while (( $# )); do
             profile=true
             shift
             ;;
-        --build-dir|--manifest|--dataset|--dimensions|--repeats|--lines|--cpu|--perf-build-dir|--perf-seconds|--perf-frequency)
+        --backend|--build-dir|--manifest|--dataset|--dimensions|--repeats|--lines|--cpu|--perf-build-dir|--perf-seconds|--perf-frequency)
             (( $# >= 2 )) || die "Missing value for $1"
             case "$1" in
+                --backend) backend=$2 ;;
                 --build-dir) build_dir=$2 ;;
                 --manifest) manifest=$2 ;;
                 --dataset) selected_dataset=$2 ;;
@@ -63,6 +65,12 @@ while (( $# )); do
     esac
 done
 
+case "$backend" in
+    eigen) ;;
+    aot|aot_pixel)
+        [[ $dimension_list == 20 && $selected_dataset == Beach ]] || die "AOT requires --dataset Beach --dimensions 20" ;;
+    *) die "Unknown backend $backend" ;;
+esac
 [[ $repeats =~ ^[1-9][0-9]*$ ]] || die "--repeats must be a positive integer"
 [[ $limit != full ]] || limit=
 if [[ -n $limit ]]; then
@@ -128,7 +136,7 @@ for dim in "${dimensions[@]}"; do
     seen_dimensions[$dim]=1
     label=d$dim
     [[ $dim != full ]] || label=full
-    targets+=("erx_eigen_${label}_lto_on_native_on")
+    targets+=("erx_${backend}_${label}_lto_on_native_on")
 done
 
 # 把不同回放绑定到同一逻辑 CPU，降低跨核调度造成的波动。
@@ -174,6 +182,7 @@ repeat_label="${repeats}-runs"
 if (( repeats == 1 )); then repeat_label=1-run; fi
 measurement=throughput
 if $profile; then measurement=throughput-perf; fi
+if [[ $backend != eigen ]]; then measurement="${backend}_$measurement"; fi
 # 每批结果独立保存，临时扫描文件在退出时自动清理。
 base_dir="$repo/results/erx/${stamp}_${scene_label}_${dimension_label}_${scan_label}_${repeat_label}_${measurement}"
 result_dir=$base_dir
@@ -191,8 +200,8 @@ printf 'Results directory: %s\n' "$result_dir"
 
 runs="$result_dir/runs.csv"
 printf 'dataset,dimension,round,raw_bands,pixels_per_line,scored_lines,scored_spectra,elapsed_ns,lines_per_s,spectra_per_s,mean_us_per_line\n' > "$runs"
-printf 'started_at=%s\nbuild_dir=%s\nbuild_type=%s\nbackend=eigen\nlto=on\nnative=on\ncpu=%s\ndimensions=%s\nrepeats=%s\nbuffer=%s\nseed=23\nline_limit=%s\n' \
-    "$started_at" "$build_dir" "$build_type" "$cpu" "$dimension_list" "$repeats" "$buffer" "$limit" > "$result_dir/settings.txt"
+printf 'started_at=%s\nbuild_dir=%s\nbuild_type=%s\nbackend=%s\nlto=on\nnative=on\ncpu=%s\ndimensions=%s\nrepeats=%s\nbuffer=%s\nseed=23\nline_limit=%s\n' \
+    "$started_at" "$build_dir" "$build_type" "$backend" "$cpu" "$dimension_list" "$repeats" "$buffer" "$limit" > "$result_dir/settings.txt"
 # 结果目录仅记录真正参与本次实验的数据集。
 for i in "${!datasets[@]}"; do
     printf "%s\t%s\n" "${datasets[i]}" "${inputs[i]}"

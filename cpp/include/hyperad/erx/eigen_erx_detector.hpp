@@ -6,10 +6,12 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/SparseCore>
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <span>
 #include <stdexcept>
+#include <type_traits>
 
 namespace hyperad
 {
@@ -74,7 +76,7 @@ namespace hyperad
 namespace hyperad::detail
 {
 // 吞吐量实验的固定投影内核，D 同时决定均值、协方差与三角求解的类型。
-template<int D>
+template<int D, class Aot = void>
 class FixedEigenErx {
     using Line = Eigen::Matrix<double, D, Eigen::Dynamic>;
     using Covariance = Eigen::Matrix<double, D, D>;
@@ -93,8 +95,14 @@ public:
         : config_(config), projected_(D, config.pixels), centered_(D, config.pixels) {
         if (config.projection_dims != D || weights.size() != D * config.bands)
             throw std::invalid_argument("Fixed projection shape mismatch");
-        using Weights = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
-        projection_ = Eigen::Map<const Weights>{weights.data(), D, static_cast<Eigen::Index>(config.bands)}.sparseView();
+        if constexpr (std::is_void_v<Aot>) {
+            using Weights = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+            projection_ = Eigen::Map<const Weights>{weights.data(), D, static_cast<Eigen::Index>(config.bands)}.sparseView();
+        } else {
+            static_assert(D == 20);
+            if (config.bands != 108 || !std::ranges::equal(weights, Aot::weights))
+                throw std::invalid_argument("AOT requires the frozen 108-band D20 seed 23 weights");
+        }
     }
 
     // 处理连续的像素光谱，预热完成后写出逐像素马氏距离。
@@ -102,8 +110,12 @@ public:
         const Eigen::Index pixels = config_.pixels;  // 当前行包含的像素数。
         if (input.size() != config_.pixels * config_.bands || output.size() != config_.pixels)
             throw std::invalid_argument("Invalid ERX line size");
-        projected_.noalias() = projection_ * Eigen::Map<const Eigen::MatrixXd>{
-            input.data(), static_cast<Eigen::Index>(config_.bands), pixels};
+        if constexpr (std::is_void_v<Aot>) {
+            projected_.noalias() = projection_ * Eigen::Map<const Eigen::MatrixXd>{
+                input.data(), static_cast<Eigen::Index>(config_.bands), pixels};
+        } else {
+            Aot::apply(input.data(), projected_.data(), config_.pixels);
+        }
         const Mean line_mean = projected_.rowwise().mean();  // 当前行的 D 维均值。
         centered_ = projected_.colwise() - line_mean;
         line_cov_.setZero();

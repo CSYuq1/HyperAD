@@ -106,6 +106,46 @@ To analyze an existing recording with a matching binary, run
 `bash scripts/benchmarks/erx_hotspots.sh /path/to/score.perf.data`.
 This regenerates the four text reports beside the recording.
 
+### Frozen Beach projection (optional C++ AOT experiment)
+
+Enable `HYPERAD_ERX_ENABLE_AOT` in a native build to compare two projection
+loops with the original Eigen D20 target. The C++ generator freezes the
+197 signed entries and exact double scale from the 108-band Beach converter
+(seed 23). It emits `cpp/src/erx/aot/aot_d20.hpp` inside the build tree.
+Both variants check the actual weights before warm-up and keep the two
+accumulators, input layout and downstream Eigen scoring unchanged.
+
+- `aot` lets the compiler vectorize the loop over pixels.
+- `aot_pixel` uses the same generated expressions behind a single-pixel
+  function boundary (GNU/Clang noinline). Check the linked instructions
+  on each toolchain. Wide gather/scatter can cost more than scalar FMA.
+
+From the repository root, use an unused scan output path for conversion.
+
+```bash
+b=build/erx-aot
+cmake -S . -B "$b" -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release \
+    -DHYPERAD_ENABLE_TRACY=OFF -DHYPERAD_ERX_ENABLE_AOT=ON
+cmake --build "$b" -j 4 --target hyperad_tests erx_aot_validation erx_convert_scan \
+    erx_eigen_d20_lto_on_native_on erx_aot_d20_lto_on_native_on erx_aot_pixel_d20_lto_on_native_on
+ctest --test-dir "$b" --output-on-failure
+"$b/erx_convert_scan" data/beach_dataset/beach_hsi.npy "$b/scan.bin" \
+    --dims 20 --seed 23 --lines 512 --normalise
+for backend in eigen aot aot_pixel; do
+    "$b/throughput/erx_${backend}_d20_lto_on_native_on" "$b/scan.bin" "$b/$backend.bin"
+    bash scripts/benchmarks/erx_throughput_batch.sh --build-dir "$b" --backend "$backend" \
+        --dataset Beach --dimensions 20 --lines 512 --repeats 5 --hotspots --perf-seconds 2
+done
+cmp "$b/eigen.bin" "$b/aot.bin"
+cmp "$b/eigen.bin" "$b/aot_pixel.bin"
+```
+
+The shared CLion AOT run configurations use `build/erx-aot/scan.bin` and
+`--progress`. Enable the option in the chosen CMake profile and reload it.
+Use the batch command without progress for timings. The byte comparisons
+are a strict check for this build, floating-point contraction may differ
+across compilers. CTest also checks scores with a numerical tolerance.
+
 ### ERX sustained throughput
 
 In CLion, select **ERX Throughput - All Datasets** and click **Run**.

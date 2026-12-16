@@ -1,6 +1,9 @@
 // 回放 ERX 扫描数据，测量出分阶段的吞吐量并写出分数。
 
 #include "hyperad/erx/erx_config.hpp"
+#ifdef ERX_AOT_TYPE
+#include "aot_d20.hpp"
+#endif
 #ifdef ERX_USE_EIGEN
 #include "hyperad/erx/eigen_erx_detector.hpp"
 #else
@@ -24,7 +27,9 @@
 namespace
 {
 
-#if defined(ERX_USE_EIGEN) && ERX_DIMENSION
+#if defined(ERX_AOT_TYPE)
+using Detector = hyperad::detail::FixedEigenErx<ERX_DIMENSION, hyperad::detail::ERX_AOT_TYPE>;
+#elif defined(ERX_USE_EIGEN) && ERX_DIMENSION
 using Detector = hyperad::detail::FixedEigenErx<ERX_DIMENSION>;
 #elif defined(ERX_USE_EIGEN)
 using Detector = hyperad::Erx<>;

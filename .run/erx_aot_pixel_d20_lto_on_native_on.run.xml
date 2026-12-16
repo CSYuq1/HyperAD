@@ -1,0 +1,8 @@
+<!-- 可选 AOT 实验复用同一份 Beach D20 回放，输出单独的分数文件。 -->
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="erx_aot_pixel_d20_lto_on_native_on" type="CMakeRunConfiguration" factoryName="Application" folderName="ERX 专项测试" PROJECT_NAME="HyperAD" TARGET_NAME="erx_aot_pixel_d20_lto_on_native_on" RUN_TARGET_PROJECT_NAME="HyperAD" RUN_TARGET_NAME="erx_aot_pixel_d20_lto_on_native_on" PROGRAM_PARAMS="&quot;$PROJECT_DIR$/build/erx-aot/scan.bin&quot; &quot;$PROJECT_DIR$/build/erx-aot/aot_pixel-scores.bin&quot; --progress">
+    <method v="2">
+      <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+    </method>
+  </configuration>
+</component>

@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="erx_threads" type="CMakeRunConfiguration" factoryName="Application" folderName="ERX 专项测试" PROJECT_NAME="HyperAD" TARGET_NAME="erx_threads" RUN_TARGET_PROJECT_NAME="HyperAD" RUN_TARGET_NAME="erx_threads" PROGRAM_PARAMS="&quot;$PROJECT_DIR$/build/erx-trials/d20.bin&quot; &quot;$PROJECT_DIR$/build/erx-trials/clion/threads&quot;">
+    <envs>
+      <env name="OMP_NUM_THREADS" value="4" />
+    </envs>
+    <method v="2">
+      <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+    </method>
+  </configuration>
+</component>

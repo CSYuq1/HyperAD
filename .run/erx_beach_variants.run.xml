@@ -1,0 +1,7 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="erx_beach_variants" type="CMakeRunConfiguration" factoryName="Application" folderName="ERX 专项测试" PROJECT_NAME="HyperAD" TARGET_NAME="erx_beach_variants" RUN_TARGET_PROJECT_NAME="HyperAD" RUN_TARGET_NAME="erx_beach_variants" PROGRAM_PARAMS="&quot;$PROJECT_DIR$/data/beach_dataset/beach_hsi.npy&quot;">
+    <method v="2">
+      <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+    </method>
+  </configuration>
+</component>

@@ -3,3 +3,10 @@ include(FetchContent)
 
 include("${CMAKE_CURRENT_LIST_DIR}/dependencies/Eigen.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/dependencies/Tracy.cmake")
+
+if(
+    HYPERAD_ERX_ENABLE_TRIALS
+    OR (HYPERAD_BUILD_BENCHMARKS AND HYPERAD_ERX_ENABLE_OPENMP)
+)
+    find_package(OpenMP REQUIRED COMPONENTS CXX)
+endif()

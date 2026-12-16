@@ -11,6 +11,16 @@ option(
     "Expose all backend, LTO and native throughput comparisons"
     OFF
 )
+option(
+    HYPERAD_ERX_ENABLE_AOT
+    "Build fixed Beach D20 projection experiments"
+    OFF
+)
+option(
+    HYPERAD_ERX_ENABLE_TRIALS
+    "Expose independent ERX block, storage and threading experiments"
+    OFF
+)
 option(HYPERAD_ERX_ANALYZE_SIMD "Expose Eigen ERX disassembly targets" OFF)
 # ERX_DIM 是现有构建缓存和回放脚本共同使用的公开键。
 set(HYPERAD_DIMENSIONS

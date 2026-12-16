@@ -5,8 +5,8 @@ export LC_ALL=C
 data=${1:?Usage: erx_hotspots.sh /path/to/score.perf.data}
 dir=$(dirname -- "$data")
 # 老记录指向构建树，必须拒绝已被另一次编译覆盖的程序。
-read -r recorded binary < <(perf buildid-list -i "$data" | awk '/\/erx_eigen_.*_lto_on_native_on$/ {print; exit}') ||
-    { echo "No Eigen throughput Build ID in $data" >&2; exit 1; }
+read -r recorded binary < <(perf buildid-list -i "$data" | awk '/\/erx_(eigen|aot|aot_pixel)_.*_lto_on_native_on$/ {print; exit}') ||
+    { echo "No ERX throughput Build ID in $data" >&2; exit 1; }
 actual=$(readelf -n "$binary" | awk '/Build ID:/ {print $3}')
 [[ $actual == "$recorded" ]] || { echo "Build ID mismatch: $binary" >&2; exit 1; }
 

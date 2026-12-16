@@ -18,3 +18,60 @@ target_link_libraries(
 
 add_test(NAME erx_replay COMMAND hyperad_tests erx_replay_validation)
 add_test(NAME rx_early_exit COMMAND hyperad_tests rx_decision_validation)
+
+if(HYPERAD_ERX_ENABLE_AOT)
+    add_executable(erx_aot_validation erx/aot_validation.cpp)
+    target_link_libraries(
+        erx_aot_validation
+        PRIVATE HyperAD::ErxAot HyperAD::Headers HyperAD::Native Eigen3::Eigen
+    )
+    add_test(NAME erx_aot_projection COMMAND erx_aot_validation)
+endif()
+
+if(HYPERAD_ERX_ENABLE_TRIALS)
+    add_executable(erx_trials_validation erx/trials_validation.cpp)
+    target_link_libraries(
+        erx_trials_validation
+        PRIVATE
+            HyperAD::ErxAot
+            HyperAD::Headers
+            HyperAD::Native
+            Eigen3::Eigen
+            OpenMP::OpenMP_CXX
+    )
+    add_test(NAME erx_trials COMMAND erx_trials_validation)
+    add_executable(erx_beach_validation erx/beach_validation.cpp)
+    target_link_libraries(
+        erx_beach_validation
+        PRIVATE HyperAD::ErxFp8 HyperAD::ErxAot Eigen3::Eigen OpenMP::OpenMP_CXX
+    )
+    set_property(
+        TARGET erx_beach_validation
+        PROPERTY INTERPROCEDURAL_OPTIMIZATION ON
+    )
+    add_test(NAME erx_beach COMMAND erx_beach_validation)
+    add_executable(erx_pipeline_validation erx/pipeline_validation.cpp)
+    target_link_libraries(
+        erx_pipeline_validation
+        PRIVATE
+            HyperAD::ErxAot
+            HyperAD::Headers
+            HyperAD::Native
+            Eigen3::Eigen
+            OpenMP::OpenMP_CXX
+    )
+    add_test(NAME erx_pipeline_parity COMMAND erx_pipeline_validation)
+    set_tests_properties(erx_pipeline_parity PROPERTIES TIMEOUT 30)
+    add_executable(erx_hybrid_validation erx/hybrid_validation.cpp)
+    target_link_libraries(
+        erx_hybrid_validation
+        PRIVATE
+            HyperAD::ErxAot
+            HyperAD::Headers
+            HyperAD::Native
+            Eigen3::Eigen
+            OpenMP::OpenMP_CXX
+    )
+    add_test(NAME erx_hybrid_parity COMMAND erx_hybrid_validation)
+    set_tests_properties(erx_hybrid_parity PROPERTIES TIMEOUT 30)
+endif()

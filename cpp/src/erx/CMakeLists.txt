@@ -13,3 +13,21 @@ target_link_libraries(
     PUBLIC HyperAD::Headers Eigen3::Eigen HyperAD::Native
 )
 hyperad_enable_vectorization_report(hyperad_erx)
+
+if(HYPERAD_ERX_ENABLE_AOT OR HYPERAD_ERX_ENABLE_TRIALS)
+    add_subdirectory(aot)
+endif()
+
+if(HYPERAD_ERX_ENABLE_TRIALS)
+    add_library(hyperad_erx_fp8 OBJECT EXCLUDE_FROM_ALL fp8_erx.cpp)
+    add_library(HyperAD::ErxFp8 ALIAS hyperad_erx_fp8)
+    target_link_libraries(
+        hyperad_erx_fp8
+        PUBLIC HyperAD::Headers HyperAD::Native
+    )
+    set_property(
+        TARGET hyperad_erx_fp8
+        PROPERTY INTERPROCEDURAL_OPTIMIZATION ON
+    )
+    hyperad_enable_vectorization_report(hyperad_erx_fp8)
+endif()

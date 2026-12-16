@@ -21,7 +21,7 @@ function(add_erx_throughput backend dimension lto native)
     add_executable(${target} EXCLUDE_FROM_ALL "${driver}" erx_throughput.cpp)
     target_link_libraries(${target} PRIVATE HyperAD::Headers)
     target_compile_definitions(${target} PRIVATE ERX_DIMENSION=${dimension})
-    if(backend STREQUAL "eigen" OR backend STREQUAL "eigen_openmp")
+    if(NOT backend STREQUAL "manual")
         target_link_libraries(${target} PRIVATE Eigen3::Eigen)
         target_compile_definitions(${target} PRIVATE ERX_USE_EIGEN)
         if(dimension EQUAL 0)
@@ -82,9 +82,65 @@ else()
 endif()
 
 if(HYPERAD_ERX_ENABLE_OPENMP)
-    find_package(OpenMP REQUIRED COMPONENTS CXX)
     # 与现有的 native_on、lto_off 目标配对，只为实验目标加入 OpenMP。
     foreach(dimension IN ITEMS ${HYPERAD_DIMENSIONS} full)
         add_erx_throughput(eigen_openmp ${dimension} off on)
     endforeach()
+endif()
+
+if(HYPERAD_ERX_ENABLE_AOT)
+    foreach(backend IN ITEMS aot aot_pixel)
+        add_erx_throughput(${backend} 20 on on)
+        target_link_libraries(
+            erx_${backend}_d20_lto_on_native_on
+            PRIVATE HyperAD::ErxAot
+        )
+    endforeach()
+    target_compile_definitions(
+        erx_aot_d20_lto_on_native_on
+        PRIVATE ERX_AOT_TYPE=AotD20
+    )
+    target_compile_definitions(
+        erx_aot_pixel_d20_lto_on_native_on
+        PRIVATE ERX_AOT_TYPE=AotPixelD20
+    )
+endif()
+
+if(HYPERAD_ERX_ENABLE_TRIALS)
+    add_executable(erx_fp8 EXCLUDE_FROM_ALL erx_fp8.cpp)
+    target_link_libraries(erx_fp8 PRIVATE HyperAD::ErxFp8)
+    set_property(TARGET erx_fp8 PROPERTY INTERPROCEDURAL_OPTIMIZATION ON)
+    hyperad_enable_vectorization_report(erx_fp8)
+
+    foreach(
+        target
+        IN
+        ITEMS
+            erx_blocks
+            erx_storage
+            erx_threads
+            erx_layout
+            erx_pipeline
+            erx_hybrid
+    )
+        add_executable(${target} EXCLUDE_FROM_ALL ${target}.cpp)
+        target_link_libraries(
+            ${target}
+            PRIVATE HyperAD::Headers HyperAD::Native Eigen3::Eigen
+        )
+        set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION ON)
+        hyperad_enable_vectorization_report(${target})
+    endforeach()
+    target_link_libraries(erx_storage PRIVATE HyperAD::ERX)
+    target_link_libraries(erx_blocks PRIVATE HyperAD::ErxAot)
+    target_link_libraries(erx_layout PRIVATE HyperAD::ErxAot OpenMP::OpenMP_CXX)
+    target_link_libraries(erx_hybrid PRIVATE HyperAD::ErxAot OpenMP::OpenMP_CXX)
+    target_link_libraries(
+        erx_pipeline
+        PRIVATE HyperAD::ErxAot OpenMP::OpenMP_CXX
+    )
+    target_link_libraries(
+        erx_threads
+        PRIVATE HyperAD::ErxAot OpenMP::OpenMP_CXX
+    )
 endif()
