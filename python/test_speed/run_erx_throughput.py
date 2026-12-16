@@ -40,7 +40,10 @@ def target_matrix(build, selected):
     cache = dict(line.split("=", 1) for line in (build / "CMakeCache.txt").read_text().splitlines()
                  if "=" in line and not line.startswith(("#", "//")))
     generator = cache["CMAKE_GENERATOR:INTERNAL"]
-    for dim, backend, lto, native in product(DIMS, ("eigen", "manual"), ("off", "on"), ("off", "on")):
+    variants = product(DIMS, ("eigen", "manual"), ("off", "on"), ("off", "on"))
+    if cache.get("HYPERAD_ERX_FULL_MATRIX:BOOL") == "OFF" and not selected:
+        variants = product(DIMS, ("eigen",), ("on",), ("on",))
+    for dim, backend, lto, native in variants:
         name = f"erx_{backend}_{'d' + str(dim) if dim else 'full'}_lto_{lto}_native_{native}"
         if selected and name != selected:
             continue
@@ -137,17 +140,13 @@ def live_replay(binary, converter, dim, dataset, temp):
 
 def default_live_target():
     """优先复用吞吐量构建中的 5 维 Eigen 目标，其次查找 CLion profile。"""
-    name = "erx_eigen_d5_lto_off_native_on"
-    builds = [ROOT / "build" / "throughput-clang", *sorted(ROOT.glob("cmake-build-*"))]
+    name = "erx_eigen_d5_lto_on_native_on"
+    builds = [ROOT / "build" / "erx-perf", ROOT / "build" / "throughput-clang", *sorted(ROOT.glob("cmake-build-*"))]
     for build in builds:
         binary = build / "throughput" / name
         if binary.is_file() and os.access(binary, os.X_OK):
             return binary
-    for build in builds:
-        if (build / "CMakeCache.txt").is_file():
-            subprocess.run(["cmake", "--build", build, "--target", name], check=True)
-            return build / "throughput" / name
-    raise FileNotFoundError("请先在 CLion 加载 CMake 项目，或按 README 配置吞吐量构建目录。")
+    raise FileNotFoundError(f"请先构建 {name}，或使用 --live 指定已构建的程序。")
 
 
 # 每行只写配置、主指标和数值校验；保留各轮速率供检查波动。

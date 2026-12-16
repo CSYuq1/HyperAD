@@ -51,7 +51,10 @@ for dim in "${dimensions[@]}"; do
 done
 manifest=scripts/benchmarks/erx_datasets.tsv
 awk -F '\t' -v name="$dataset" '!/^#/ && ($1==name || name=="all"){found=1} END{exit !found}' "$manifest" || die "Unknown dataset"
-cmake --build "$build" --parallel 4 --target erx_convert_scan "${targets[@]}"
+[[ -x $build/erx_convert_scan ]] || die "Run: cmake --build $build --target erx_convert_scan"
+for target in "${targets[@]}"; do
+    [[ -x $build/throughput/$target ]] || die "Run: cmake --build $build --target erx_throughput_all"
+done
 out="results/erx/$(TZ=Asia/Shanghai date +%F_%H-%M-%S)_${dataset}_syscall-latency"
 mkdir -p results/erx
 mkdir "$out"

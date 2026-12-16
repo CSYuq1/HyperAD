@@ -1,9 +1,4 @@
 # 反汇编正常的 Eigen 回放二进制，复用已有的编译和链接参数。
-set(HYPERAD_ERX_SIMD_DIM 20 CACHE STRING "ERX SIMD analysis dimension or full")
-set_property(
-    CACHE HYPERAD_ERX_SIMD_DIM
-    PROPERTY STRINGS ${HYPERAD_DIMENSIONS} full
-)
 if(HYPERAD_ERX_SIMD_DIM STREQUAL "full")
     set(dimension_label full)
 elseif(HYPERAD_ERX_SIMD_DIM IN_LIST HYPERAD_DIMENSIONS)

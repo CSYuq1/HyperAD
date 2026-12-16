@@ -1,6 +1,7 @@
 # 按后端、维数、LTO 和 CPU 优化选项生成可单独构建的 ERX 吞吐量目标。
 
 add_custom_target(erx_throughput_all)
+add_dependencies(erx_throughput_all erx_convert_scan)
 set(driver "${CMAKE_CURRENT_BINARY_DIR}/throughput_driver.cpp")
 file(
     GENERATE OUTPUT "${driver}"
@@ -57,15 +58,28 @@ function(add_erx_throughput backend dimension lto native)
     hyperad_enable_vectorization_report(${target})
 endfunction()
 
-foreach(backend IN ITEMS eigen manual)
-    foreach(dimension IN ITEMS ${HYPERAD_DIMENSIONS} full)
-        foreach(lto IN ITEMS off on)
-            foreach(native IN ITEMS off on)
-                add_erx_throughput(${backend} ${dimension} ${lto} ${native})
+if(HYPERAD_ERX_FULL_MATRIX)
+    foreach(backend IN ITEMS eigen manual)
+        foreach(dimension IN ITEMS ${HYPERAD_DIMENSIONS} full)
+            foreach(lto IN ITEMS off on)
+                foreach(native IN ITEMS off on)
+                    add_erx_throughput(${backend} ${dimension} ${lto} ${native})
+                endforeach()
             endforeach()
         endforeach()
     endforeach()
-endforeach()
+else()
+    foreach(dimension IN ITEMS ${HYPERAD_DIMENSIONS} full)
+        add_erx_throughput(eigen ${dimension} on on)
+        # 仅在专项实验中提供对应的无 LTO 对照。
+        if(HYPERAD_ERX_ANALYZE_SIMD AND dimension STREQUAL HYPERAD_ERX_SIMD_DIM)
+            add_erx_throughput(eigen ${dimension} off off)
+            add_erx_throughput(eigen ${dimension} off on)
+        elseif(HYPERAD_ERX_ENABLE_OPENMP)
+            add_erx_throughput(eigen ${dimension} off on)
+        endif()
+    endforeach()
+endif()
 
 if(HYPERAD_ERX_ENABLE_OPENMP)
     find_package(OpenMP REQUIRED COMPONENTS CXX)

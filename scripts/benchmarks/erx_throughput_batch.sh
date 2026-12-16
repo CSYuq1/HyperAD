@@ -21,23 +21,29 @@ cpu=                                            # --cpu：逻辑 CPU 编号，�
 buffer=99                                       # 第 99 行起产生分数，前 98 行预热
 
 # perf 采样在正式吞吐量计时结束后单独执行。
+hotspots=false
 profile=false       # true 或传 --perf 开启采样
 perf_build_dir=     # --perf-build-dir：帧指针构建目录，填入即开启 perf。留空使用 DWARF
 perf_seconds=3      # --perf-seconds：目标采样时长，单位秒，填入即开启 perf
-perf_frequency=999  # 采样频率，单位 Hz
+perf_frequency=997  # 采样频率，单位 Hz
 
 while (( $# )); do
     case "$1" in
         --help)
             printf '%s\n' "Usage: bash $0 [--build-dir DIR] [--manifest TSV] [--dataset NAME|all] [--dimensions 5,20,full] [--repeats N] [--lines N] [--cpu N]" \
-                "       [--perf [--perf-build-dir DIR] [--perf-seconds SECONDS]]"
+                "       [--perf | --hotspots] [--perf-build-dir DIR] [--perf-seconds SECONDS] [--perf-frequency HZ]"
             exit
+            ;;
+        --hotspots)
+            hotspots=true
+            profile=true
+            shift
             ;;
         --perf)
             profile=true
             shift
             ;;
-        --build-dir|--manifest|--dataset|--dimensions|--repeats|--lines|--cpu|--perf-build-dir|--perf-seconds)
+        --build-dir|--manifest|--dataset|--dimensions|--repeats|--lines|--cpu|--perf-build-dir|--perf-seconds|--perf-frequency)
             (( $# >= 2 )) || die "Missing value for $1"
             case "$1" in
                 --build-dir) build_dir=$2 ;;
@@ -48,6 +54,7 @@ while (( $# )); do
                 --lines) limit=$2 ;;
                 --cpu) cpu=$2 ;;
                 --perf-build-dir) profile=true; perf_build_dir=$2 ;;
+                --perf-frequency) profile=true; perf_frequency=$2 ;;
                 --perf-seconds) profile=true; perf_seconds=$2 ;;
             esac
             shift 2
@@ -71,6 +78,7 @@ if $profile; then
     [[ $perf_seconds =~ ^[0-9]+([.][0-9]+)?$ ]] &&
         awk -v seconds="$perf_seconds" 'BEGIN { exit !(seconds > 0) }' ||
         die "--perf-seconds must be greater than zero"
+    [[ $perf_frequency =~ ^[1-9][0-9]*$ ]] || die "Invalid --perf-frequency"
     command -v perf >/dev/null || die "Cannot find perf"
     collapse_script="$(perf --exec-path)/scripts/python/stackcollapse.py"
     [[ -r $collapse_script ]] || die "Cannot find perf stack export script $collapse_script"
@@ -134,10 +142,19 @@ taskset -c "$cpu" true || die "CPU $cpu is outside the current affinity mask"
 
 build_type=$(sed -n 's/^CMAKE_BUILD_TYPE:[^=]*=//p' "$build_dir/CMakeCache.txt")
 printf 'Build %s (%s), CPU %s\n' "$build_dir" "$build_type" "$cpu"
-cmake --build "$build_dir" --target erx_convert_scan "${targets[@]}" --parallel 4
-if $profile && [[ $perf_build_dir != "$build_dir" ]]; then
-    cmake --build "$perf_build_dir" --target "${targets[@]}" --parallel 4
-fi
+# 计时与采样只使用已构建的程序，防止分析过程中覆盖旧记录依赖的 ELF。
+[[ -x $build_dir/erx_convert_scan ]] || die "Run: cmake --build $build_dir --target erx_convert_scan"
+builds=("$build_dir")
+if $profile && [[ $perf_build_dir != "$build_dir" ]]; then builds+=("$perf_build_dir"); fi
+for dir in "${builds[@]}"; do
+    if $hotspots; then
+        grep -Eq '^CMAKE_BUILD_TYPE:[^=]*=(Release|RelWithDebInfo)$' "$dir/CMakeCache.txt" ||
+            die "Use a Release or RelWithDebInfo build for hotspot analysis: $dir"
+    fi
+    for target in "${targets[@]}"; do
+        [[ -x $dir/throughput/$target ]] || die "Run: cmake --build $dir --target $target"
+    done
+done
 
 mkdir -p "$repo/results/erx"
 started_at=$(TZ=Asia/Shanghai date '+%FT%T%:z')
@@ -196,6 +213,11 @@ record_profile() {
     local directory="$result_dir/profiles/$dataset/$dim"
     local perf_repeats ns sample_counts samples entry_samples lost stats log
     mkdir -p "$directory" || return 1
+    local binary="$perf_build_dir/throughput/$target"
+    if $hotspots; then
+        cp -- "$binary" "$directory/$target" || return 1
+        binary="$directory/$target"
+    fi
     log="$directory/record.log"
     perf_repeats=$(awk -v seconds="$perf_seconds" -v ns="$fastest_ns" \
         'BEGIN { count=seconds*1e9/ns; printf "%.0f\n", (count>int(count) ? int(count)+1 : int(count)) }' \
@@ -205,7 +227,7 @@ record_profile() {
 
     ns=$(perf record --no-buildid-cache -m 256 -e cpu-clock:u -F "$perf_frequency" \
         --call-graph "$call_graph" --delay=-1 --control="fifo:$work/control,$work/ack" \
-        -o "$directory/score.perf.data" -- taskset -c "$cpu" "$perf_build_dir/throughput/$target" "$scan" "$scores" \
+        -o "$directory/score.perf.data" -- taskset -c "$cpu" "$binary" "$scan" "$scores" \
         --repeat "$perf_repeats" --perf-control "$work/control" "$work/ack" 2>>"$log") || return 1
     [[ $ns =~ ^[1-9][0-9]*$ ]] || return 1
     perf script -i "$directory/score.perf.data" -s "$collapse_script" \
@@ -266,6 +288,8 @@ for dataset_index in "${!datasets[@]}"; do
         if $profile && ! record_profile "$dataset" "$dim" "$target" "$scored" "$pixels" "$fastest_ns"; then
             printf '  perf failed; see %s/profiles/%s/%s/record.log\n' "$result_dir" "$dataset" "$dim" >&2
             profile_failures=$((profile_failures + 1))
+        elif $hotspots; then
+            bash scripts/benchmarks/erx_hotspots.sh "$result_dir/profiles/$dataset/$dim/score.perf.data"
         fi
     done
 done

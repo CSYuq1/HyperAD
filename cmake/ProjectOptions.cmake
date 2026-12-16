@@ -6,6 +6,11 @@ option(
     "Expose Eigen ERX OpenMP throughput targets"
     OFF
 )
+option(
+    HYPERAD_ERX_FULL_MATRIX
+    "Expose all backend, LTO and native throughput comparisons"
+    OFF
+)
 option(HYPERAD_ERX_ANALYZE_SIMD "Expose Eigen ERX disassembly targets" OFF)
 # ERX_DIM 是现有构建缓存和回放脚本共同使用的公开键。
 set(HYPERAD_DIMENSIONS
@@ -16,6 +21,11 @@ set(HYPERAD_DIMENSIONS
     40
     60
     80
+)
+set(HYPERAD_ERX_SIMD_DIM 20 CACHE STRING "ERX SIMD analysis dimension or full")
+set_property(
+    CACHE HYPERAD_ERX_SIMD_DIM
+    PROPERTY STRINGS ${HYPERAD_DIMENSIONS} full
 )
 set(ERX_DIM 20 CACHE STRING "Projection dimension for ERX profiling")
 set_property(CACHE ERX_DIM PROPERTY STRINGS ${HYPERAD_DIMENSIONS})

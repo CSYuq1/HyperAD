@@ -74,6 +74,38 @@ Use `--beach` to include the first 256 lines of the local Beach dataset.
 The CSV reports speedup as handwritten runtime mean latency divided by the
 selected implementation's mean latency on scored lines.
 
+### ERX throughput and assembly hotspots
+
+The default throughput targets are the eight Eigen dimensions with LTO and
+native CPU instructions enabled. Build once after configuring or changing
+source code. The throughput and syscall scripts reuse the existing binaries.
+For a fresh Clang build and a single D20 run use
+
+```bash
+cmake -S . -B build/erx-perf -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build build/erx-perf --target erx_convert_scan erx_eigen_d20_lto_on_native_on
+bash scripts/benchmarks/erx_throughput_batch.sh --hotspots --dataset Beach --dimensions 20 --lines 512 --repeats 5 --perf-seconds 3
+```
+
+In CLion reload CMake and run **ERX Throughput - Hotspots** for the same
+experiment. Set `--build-dir` to the actual Release build if using another
+profile. Use `--perf-frequency 999` to set the requested sampling rate in Hz.
+On Linux x86-64 the script uses perf, its stackcollapse.py helper, readelf
+and addr2line. The default DWARF sampling pass executes a copy of the timed
+binary in the result directory. Keep that directory in place for perf.
+Recompile explicitly after edits. Source text can drift from the sampled build.
+
+Open `summary.csv` for median speeds. Under `profiles/Beach/20/`, start with
+`hotspots.txt` for the top 20 sampled instruction addresses, inline source
+locations and the instructions around the hottest address. `top.txt` lists
+hits, line number in `annotated.asm`, address and instruction. `functions.txt`
+ranks functions by self overhead. Sample counts can land on a nearby jump
+and do not measure instruction execution counts or latency. Check the loop
+around the sample for scalar (sd/ss) and packed (pd/ps) floating-point math.
+To analyze an existing recording with a matching binary, run
+`bash scripts/benchmarks/erx_hotspots.sh /path/to/score.perf.data`.
+This regenerates the four text reports beside the recording.
+
 ### ERX sustained throughput
 
 In CLion, select **ERX Throughput - All Datasets** and click **Run**.
@@ -81,7 +113,8 @@ The shared Shell Script configuration runs in the Terminal and uses the existing
 `build/erx-perf` CMake build. Set `--build-dir <configured-build>` in its script
 options to use another build. The shared configuration also passes
 `--perf --perf-build-dir build/erx-perf-fp` to use the existing frame-pointer
-build for sampling. The script builds the selected targets before replay.
+build for sampling. Build `erx_throughput_all` once in both trees before
+the full sweep. Omit `--perf-build-dir` to reuse the timing build with DWARF.
 
 This sweep uses the Eigen native/ThinLTO targets for dimensions
 5, 10, 20, 30, 40, 60, 80, and full spectrum. It takes five measurements per
@@ -141,9 +174,9 @@ three-dimensional C-order NumPy file or a paired ENVI header and raster to the
 existing ERX replay format.
 
 ```bash
-cmake --build build --target erx_convert_scan erx_eigen_d5_lto_off_native_on
+cmake --build build --target erx_convert_scan erx_eigen_d5_lto_on_native_on
 ./build/erx_convert_scan data/beach_dataset/beach_hsi.npy /tmp/beach-erx.bin --dims 5 --normalise
-./build/throughput/erx_eigen_d5_lto_off_native_on /tmp/beach-erx.bin /tmp/beach-erx-scores.bin --progress
+./build/throughput/erx_eigen_d5_lto_on_native_on /tmp/beach-erx.bin /tmp/beach-erx-scores.bin --progress
 ```
 
 NumPy inputs default to `[pixels, lines, bands]`. Pass `--npy-lines-first` for
@@ -161,7 +194,7 @@ Conversion is performed in bounded blocks before replay. The current C++
 throughput executable loads the entire converted scan before timing.
 
 Running `python/test_speed/run_erx_throughput.py` with no arguments replays Beach live using
-`erx_eigen_d5_lto_off_native_on`. Pass `--datasets SNP` to change the dataset.
+`erx_eigen_d5_lto_on_native_on`. Pass `--datasets SNP` to change the dataset.
 This optional runner invokes the C++ converter and calculates Python reference scores.
 
 **CLion** — Reload CMake, choose a CMake Application target such as
@@ -173,11 +206,11 @@ standard error and the total timed nanoseconds to standard output.
 To prepare and replay a built-in dataset with Python parity, invoke the runner
 directly with `--live /path/to/binary 20 --datasets Beach` for this target.
 
-Build all 64 binaries in a single Release profile, or replace `erx_throughput_all`
+For the optional 64-target comparison enable `HYPERAD_ERX_FULL_MATRIX`. Build the entire matrix or replace `erx_throughput_all`
 with one target such as `erx_manual_d20_lto_on_native_off`.
 
 ```bash
-cmake -S . -B build/throughput-clang -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake -S . -B build/throughput-clang -DHYPERAD_ERX_FULL_MATRIX=ON -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 cmake --build build/throughput-clang --target erx_throughput_all -j 8
 .venv/bin/python python/test_speed/run_erx_throughput.py --build build/throughput-clang
 ```
