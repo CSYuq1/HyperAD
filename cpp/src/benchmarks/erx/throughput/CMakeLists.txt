@@ -122,6 +122,10 @@ if(HYPERAD_ERX_ENABLE_TRIALS)
             erx_layout
             erx_pipeline
             erx_hybrid
+            erx_local41
+            erx_fused
+            erx_prefetch
+            erx_smt
     )
         add_executable(${target} EXCLUDE_FROM_ALL ${target}.cpp)
         target_link_libraries(
@@ -134,6 +138,16 @@ if(HYPERAD_ERX_ENABLE_TRIALS)
     target_link_libraries(erx_storage PRIVATE HyperAD::ERX)
     target_link_libraries(erx_blocks PRIVATE HyperAD::ErxAot)
     target_link_libraries(erx_layout PRIVATE HyperAD::ErxAot OpenMP::OpenMP_CXX)
+    target_link_libraries(
+        erx_local41
+        PRIVATE HyperAD::ErxAot OpenMP::OpenMP_CXX
+    )
+    target_link_libraries(
+        erx_prefetch
+        PRIVATE HyperAD::ErxAot OpenMP::OpenMP_CXX
+    )
+    target_link_libraries(erx_smt PRIVATE HyperAD::ErxAot OpenMP::OpenMP_CXX)
+    target_link_libraries(erx_fused PRIVATE HyperAD::ErxAot OpenMP::OpenMP_CXX)
     target_link_libraries(erx_hybrid PRIVATE HyperAD::ErxAot OpenMP::OpenMP_CXX)
     target_link_libraries(
         erx_pipeline

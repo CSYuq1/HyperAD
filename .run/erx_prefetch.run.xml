@@ -1,0 +1,11 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="erx_prefetch" type="CMakeRunConfiguration" factoryName="Application" folderName="ERX 专项测试" PROJECT_NAME="HyperAD" TARGET_NAME="erx_prefetch" RUN_TARGET_PROJECT_NAME="HyperAD" RUN_TARGET_NAME="erx_prefetch" PROGRAM_PARAMS="&quot;$PROJECT_DIR$/build/erx-trials/d20.bin&quot; &quot;$PROJECT_DIR$/build/erx-trials/clion/prefetch&quot;">
+    <envs>
+      <env name="OMP_PROC_BIND" value="close" />
+      <env name="OMP_PLACES" value="cores" />
+    </envs>
+    <method v="2">
+      <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+    </method>
+  </configuration>
+</component>

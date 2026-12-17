@@ -74,4 +74,52 @@ if(HYPERAD_ERX_ENABLE_TRIALS)
     )
     add_test(NAME erx_hybrid_parity COMMAND erx_hybrid_validation)
     set_tests_properties(erx_hybrid_parity PROPERTIES TIMEOUT 30)
+    add_executable(erx_local41_validation erx/local41_validation.cpp)
+    target_link_libraries(
+        erx_local41_validation
+        PRIVATE
+            HyperAD::ErxAot
+            HyperAD::Headers
+            HyperAD::Native
+            Eigen3::Eigen
+            OpenMP::OpenMP_CXX
+    )
+    add_test(NAME erx_local41_parity COMMAND erx_local41_validation)
+    set_tests_properties(erx_local41_parity PROPERTIES TIMEOUT 30)
+    add_executable(erx_fused_validation erx/fused_validation.cpp)
+    target_link_libraries(
+        erx_fused_validation
+        PRIVATE
+            HyperAD::ErxAot
+            HyperAD::Headers
+            HyperAD::Native
+            Eigen3::Eigen
+            OpenMP::OpenMP_CXX
+    )
+    add_test(NAME erx_fused_parity COMMAND erx_fused_validation)
+    set_tests_properties(erx_fused_parity PROPERTIES TIMEOUT 30)
+    add_executable(erx_prefetch_validation erx/prefetch_validation.cpp)
+    target_link_libraries(
+        erx_prefetch_validation
+        PRIVATE
+            HyperAD::ErxAot
+            HyperAD::Headers
+            HyperAD::Native
+            Eigen3::Eigen
+            OpenMP::OpenMP_CXX
+    )
+    add_test(NAME erx_prefetch_parity COMMAND erx_prefetch_validation)
+    set_tests_properties(erx_prefetch_parity PROPERTIES TIMEOUT 30)
+    add_executable(erx_smt_validation erx/smt_validation.cpp)
+    target_link_libraries(
+        erx_smt_validation
+        PRIVATE
+            HyperAD::ErxAot
+            HyperAD::Headers
+            HyperAD::Native
+            Eigen3::Eigen
+            OpenMP::OpenMP_CXX
+    )
+    add_test(NAME erx_smt_parity COMMAND erx_smt_validation)
+    set_tests_properties(erx_smt_parity PROPERTIES TIMEOUT 30)
 endif()
