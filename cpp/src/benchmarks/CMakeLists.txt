@@ -23,7 +23,7 @@ target_link_libraries(
     PRIVATE HyperAD::RX HyperAD::RxFixture
 )
 
-add_subdirectory(erx/throughput)
+add_subdirectory(erx)
 
 if(HYPERAD_ERX_ANALYZE_SIMD)
     add_subdirectory(erx/simd)

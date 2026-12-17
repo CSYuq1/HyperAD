@@ -1,0 +1,11 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="erx_cache_window" type="CMakeRunConfiguration" factoryName="Application" folderName="ERX 缓存实验" PROJECT_NAME="HyperAD" TARGET_NAME="erx_cache_window" RUN_TARGET_PROJECT_NAME="HyperAD" RUN_TARGET_NAME="erx_cache_window" PROGRAM_PARAMS="&quot;$PROJECT_DIR$/build/erx-trials/d20.bin&quot; &quot;$PROJECT_DIR$/build/presets/erx-cache/clion/erx_cache_window&quot;">
+    <envs>
+      <env name="OMP_PROC_BIND" value="close" />
+      <env name="OMP_PLACES" value="{4},{5},{6},{7},{0},{1},{2},{3}" />
+    </envs>
+    <method v="2">
+      <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+    </method>
+  </configuration>
+</component>

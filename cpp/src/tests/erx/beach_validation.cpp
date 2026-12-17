@@ -1,6 +1,6 @@
 // 独立于外部数据的 BIL 投影与严格 FP8 算术、预热和退化输入检查。
-#include "hyperad/erx/bil_projection.hpp"
-#include "hyperad/erx/fp8_erx.hpp"
+#include "hyperad/erx/projection/bil_projection.hpp"
+#include "hyperad/erx/storage/fp8_erx.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>

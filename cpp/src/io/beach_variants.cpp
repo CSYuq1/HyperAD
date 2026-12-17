@@ -1,6 +1,6 @@
 // 从原始 Beach FP32 生成独立 BIL 和原始轴顺序的 E4M3FN 文件。
 #include "hyperad/io/beach.hpp"
-#include "hyperad/erx/fp8.hpp"
+#include "hyperad/erx/storage/fp8.hpp"
 #include <filesystem>
 #include <iostream>
 

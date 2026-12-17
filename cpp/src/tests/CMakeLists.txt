@@ -50,7 +50,7 @@ if(HYPERAD_ERX_ENABLE_TRIALS)
         PROPERTY INTERPROCEDURAL_OPTIMIZATION ON
     )
     add_test(NAME erx_beach COMMAND erx_beach_validation)
-    add_executable(erx_pipeline_validation erx/pipeline_validation.cpp)
+    add_executable(erx_pipeline_validation erx/pipeline/pipeline_validation.cpp)
     target_link_libraries(
         erx_pipeline_validation
         PRIVATE
@@ -62,7 +62,7 @@ if(HYPERAD_ERX_ENABLE_TRIALS)
     )
     add_test(NAME erx_pipeline_parity COMMAND erx_pipeline_validation)
     set_tests_properties(erx_pipeline_parity PROPERTIES TIMEOUT 30)
-    add_executable(erx_hybrid_validation erx/hybrid_validation.cpp)
+    add_executable(erx_hybrid_validation erx/pipeline/hybrid_validation.cpp)
     target_link_libraries(
         erx_hybrid_validation
         PRIVATE
@@ -74,7 +74,7 @@ if(HYPERAD_ERX_ENABLE_TRIALS)
     )
     add_test(NAME erx_hybrid_parity COMMAND erx_hybrid_validation)
     set_tests_properties(erx_hybrid_parity PROPERTIES TIMEOUT 30)
-    add_executable(erx_local41_validation erx/local41_validation.cpp)
+    add_executable(erx_local41_validation erx/pipeline/local41_validation.cpp)
     target_link_libraries(
         erx_local41_validation
         PRIVATE
@@ -86,7 +86,12 @@ if(HYPERAD_ERX_ENABLE_TRIALS)
     )
     add_test(NAME erx_local41_parity COMMAND erx_local41_validation)
     set_tests_properties(erx_local41_parity PROPERTIES TIMEOUT 30)
-    add_executable(erx_fused_validation erx/fused_validation.cpp)
+    add_executable(erx_ema_validation erx/background/ema_validation.cpp)
+    target_link_libraries(erx_ema_validation PRIVATE HyperAD::ErxEma)
+    add_test(NAME erx_ema_parity COMMAND erx_ema_validation)
+    set_tests_properties(erx_ema_parity PROPERTIES TIMEOUT 60)
+
+    add_executable(erx_fused_validation erx/pipeline/fused_validation.cpp)
     target_link_libraries(
         erx_fused_validation
         PRIVATE
@@ -98,7 +103,7 @@ if(HYPERAD_ERX_ENABLE_TRIALS)
     )
     add_test(NAME erx_fused_parity COMMAND erx_fused_validation)
     set_tests_properties(erx_fused_parity PROPERTIES TIMEOUT 30)
-    add_executable(erx_prefetch_validation erx/prefetch_validation.cpp)
+    add_executable(erx_prefetch_validation erx/cache/prefetch_validation.cpp)
     target_link_libraries(
         erx_prefetch_validation
         PRIVATE
@@ -110,7 +115,7 @@ if(HYPERAD_ERX_ENABLE_TRIALS)
     )
     add_test(NAME erx_prefetch_parity COMMAND erx_prefetch_validation)
     set_tests_properties(erx_prefetch_parity PROPERTIES TIMEOUT 30)
-    add_executable(erx_smt_validation erx/smt_validation.cpp)
+    add_executable(erx_smt_validation erx/scheduling/smt_validation.cpp)
     target_link_libraries(
         erx_smt_validation
         PRIVATE

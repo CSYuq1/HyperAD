@@ -1,7 +1,7 @@
 // 无外部数据测试分块尾部、并行投影和低精度光谱解码。
-#include "hyperad/erx/aot_block.hpp"
-#include "hyperad/erx/compact_scan.hpp"
-#include "hyperad/erx/parallel_projection.hpp"
+#include "hyperad/erx/projection/aot_block.hpp"
+#include "hyperad/erx/storage/compact_scan.hpp"
+#include "hyperad/erx/projection/parallel_projection.hpp"
 #include <Eigen/Core>
 #include <array>
 #include <cmath>

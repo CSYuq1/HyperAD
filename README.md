@@ -57,6 +57,26 @@ in the Eigen detector header. Correctness tests live in `cpp/src/tests/` and
 ERX performance experiments live in `cpp/src/benchmarks/erx/`. CMake generates the test
 and standard replay entry points.
 
+### ERX optimization experiments
+
+Choose a layer first, then the optimization topic. Algorithm headers live in
+[`cpp/include/hyperad/erx`](cpp/include/hyperad/erx), compiled implementations in
+[`cpp/src/erx`](cpp/src/erx), benchmark entry points in
+[`cpp/src/benchmarks/erx`](cpp/src/benchmarks/erx), and checks in
+[`cpp/src/tests/erx`](cpp/src/tests/erx). Cross-topic checks stay at the test root.
+
+| Topic | Scope | Benchmark targets |
+| --- | --- | --- |
+| [projection](cpp/src/benchmarks/erx/projection) | AOT blocking, BIL layout, parallel projection | `erx_blocks`, `erx_layout`, `erx_threads` |
+| [storage](cpp/src/benchmarks/erx/storage) | Compact inputs and FP8 arithmetic | `erx_storage`, `erx_fp8` |
+| [pipeline](cpp/src/benchmarks/erx/pipeline) | Double buffering, local statistics, fused SIMD scoring | `erx_pipeline`, `erx_hybrid`, `erx_local41`, `erx_fused` |
+| [scheduling](cpp/src/benchmarks/erx/scheduling) | SMT layout on full scans | `erx_smt` |
+| [cache](cpp/src/benchmarks/erx/cache) | Prefetch, hot windows, SMT on hot inputs and block ownership | `erx_prefetch`, `erx_cache_window`, `erx_hot_smt`, `erx_owner` |
+
+The common throughput driver and Tracy entry point remain in [throughput](cpp/src/benchmarks/erx/throughput).
+The [experiment target list](cpp/src/benchmarks/erx/CMakeLists.txt) uses explicit paths.
+See [cache experiment setup](doc/erx_cache.md) for the optional cache profile and CLion arguments.
+
 ![ERX 逐行检测流程，含背景更新、预热判断和马氏距离评分](doc/erx_flow.png)
 
 To compare all three implementations with shared projection weights and
