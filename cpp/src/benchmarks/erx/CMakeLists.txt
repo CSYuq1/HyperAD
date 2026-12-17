@@ -14,6 +14,23 @@ if(HYPERAD_ERX_ENABLE_TRIALS)
     add_executable(erx_pipeline EXCLUDE_FROM_ALL pipeline/erx_pipeline.cpp)
     add_executable(erx_hybrid EXCLUDE_FROM_ALL pipeline/erx_hybrid.cpp)
     add_executable(erx_local41 EXCLUDE_FROM_ALL pipeline/erx_local41.cpp)
+    add_executable(
+        erx_normalization
+        EXCLUDE_FROM_ALL
+        normalization/erx_normalization.cpp
+    )
+    target_link_libraries(erx_normalization PRIVATE HyperAD::ErxNormalization)
+    set_property(
+        TARGET erx_normalization
+        PROPERTY INTERPROCEDURAL_OPTIMIZATION ON
+    )
+    hyperad_enable_vectorization_report(erx_normalization)
+
+    add_executable(erx_join EXCLUDE_FROM_ALL scheduling/erx_join.cpp)
+    target_link_libraries(erx_join PRIVATE HyperAD::ErxJoin)
+    set_property(TARGET erx_join PROPERTY INTERPROCEDURAL_OPTIMIZATION ON)
+    hyperad_enable_vectorization_report(erx_join)
+
     add_executable(erx_ema EXCLUDE_FROM_ALL background/erx_ema.cpp)
     target_link_libraries(erx_ema PRIVATE HyperAD::ErxEma)
     set_property(TARGET erx_ema PROPERTY INTERPROCEDURAL_OPTIMIZATION ON)

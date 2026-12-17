@@ -19,6 +19,38 @@ if(HYPERAD_ERX_ENABLE_AOT OR HYPERAD_ERX_ENABLE_TRIALS)
 endif()
 
 if(HYPERAD_ERX_ENABLE_TRIALS)
+    add_library(hyperad_erx_normalization INTERFACE)
+    add_library(HyperAD::ErxNormalization ALIAS hyperad_erx_normalization)
+    target_sources(
+        hyperad_erx_normalization
+        INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/normalization/score_stream.cpp"
+    )
+    target_link_libraries(
+        hyperad_erx_normalization
+        INTERFACE
+            HyperAD::Headers
+            HyperAD::Native
+            Eigen3::Eigen
+            HyperAD::ErxAot
+            OpenMP::OpenMP_CXX
+    )
+
+    add_library(hyperad_erx_join INTERFACE)
+    add_library(HyperAD::ErxJoin ALIAS hyperad_erx_join)
+    target_sources(
+        hyperad_erx_join
+        INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/scheduling/join.cpp"
+    )
+    target_link_libraries(
+        hyperad_erx_join
+        INTERFACE
+            HyperAD::Headers
+            HyperAD::Native
+            Eigen3::Eigen
+            HyperAD::ErxAot
+            OpenMP::OpenMP_CXX
+    )
+
     add_library(hyperad_erx_ema INTERFACE)
     add_library(HyperAD::ErxEma ALIAS hyperad_erx_ema)
     target_sources(

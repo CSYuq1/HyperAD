@@ -86,6 +86,22 @@ if(HYPERAD_ERX_ENABLE_TRIALS)
     )
     add_test(NAME erx_local41_parity COMMAND erx_local41_validation)
     set_tests_properties(erx_local41_parity PROPERTIES TIMEOUT 30)
+    add_executable(
+        erx_normalization_validation
+        erx/normalization/normalization_validation.cpp
+    )
+    target_link_libraries(
+        erx_normalization_validation
+        PRIVATE HyperAD::ErxNormalization
+    )
+    add_test(NAME erx_normalization_parity COMMAND erx_normalization_validation)
+    set_tests_properties(erx_normalization_parity PROPERTIES TIMEOUT 60)
+
+    add_executable(erx_join_validation erx/scheduling/join_validation.cpp)
+    target_link_libraries(erx_join_validation PRIVATE HyperAD::ErxJoin)
+    add_test(NAME erx_join_parity COMMAND erx_join_validation)
+    set_tests_properties(erx_join_parity PROPERTIES TIMEOUT 60)
+
     add_executable(erx_ema_validation erx/background/ema_validation.cpp)
     target_link_libraries(erx_ema_validation PRIVATE HyperAD::ErxEma)
     add_test(NAME erx_ema_parity COMMAND erx_ema_validation)
